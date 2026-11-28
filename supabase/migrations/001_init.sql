@@ -83,3 +83,11 @@ begin
          using (auth.uid() = user_id) with check (auth.uid() = user_id)', t);
   end loop;
 end $$;
+
+-- ---------- Data API access ----------
+-- Explicit grants so the app works even if "Grant API access to new tables automatically"
+-- was turned off when the project was created. RLS above still limits rows to their owner.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.settings, public.custom_exercises, public.exercise_prefs, public.routines, public.workouts
+  to authenticated;

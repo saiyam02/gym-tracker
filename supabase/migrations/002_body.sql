@@ -50,3 +50,6 @@ create policy "own photos update" on storage.objects for update to authenticated
   using (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "own photos delete" on storage.objects for delete to authenticated
   using (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ---------- Data API access (see note in 001_init.sql) ----------
+grant select, insert, update, delete on public.body_logs to authenticated;
