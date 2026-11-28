@@ -1,0 +1,119 @@
+import { db, onLocalWrite, SYNC_TABLES } from './db';
+import { supabase } from './supabase';
+
+export type SyncState = 'idle' | 'syncing' | 'offline' | 'error' | 'disabled';
+
+let state: SyncState = supabase ? 'idle' : 'disabled';
+let lastSyncedAt: string | null = null;
+const listeners = new Set<() => void>();
+// cached snapshot so useSyncExternalStore gets a stable reference between changes
+let snapshot: { state: SyncState; lastSyncedAt: string | null } = { state, lastSyncedAt };
+const emit = () => {
+  snapshot = { state, lastSyncedAt };
+  listeners.forEach((fn) => fn());
+};
+
+export const getSyncState = () => snapshot;
+export const subscribeSync = (fn: () => void) => {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+};
+
+let running: Promise<void> | null = null;
+
+/**
+ * Push local dirty rows, then pull all remote rows and merge (last write wins on updated_at).
+ * Personal workout data is small, so a full pull is simple and robust.
+ */
+export function syncNow(): Promise<void> {
+  if (!supabase) return Promise.resolve();
+  if (running) return running;
+  running = doSync().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function doSync() {
+  const client = supabase!;
+  if (!navigator.onLine) {
+    state = 'offline';
+    emit();
+    return;
+  }
+  const { data } = await client.auth.getSession();
+  const userId = data.session?.user.id;
+  if (!userId) return;
+
+  state = 'syncing';
+  emit();
+  try {
+    for (const table of SYNC_TABLES) {
+      const t = db.table(table);
+
+      // push
+      const dirty = await t.where('_dirty').equals(1).toArray();
+      if (dirty.length) {
+        const rows = dirty.map(({ _dirty, ...r }) => ({ ...r, user_id: userId }));
+        const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
+        if (error) throw error;
+        await db.transaction('rw', t, async () => {
+          for (const r of dirty) {
+            const cur = await t.get(r.id);
+            // only clear the flag if the row wasn't edited again while we were pushing
+            if (cur && cur.updated_at === r.updated_at) await t.update(r.id, { _dirty: 0 });
+          }
+        });
+      }
+
+      // pull
+      const { data: remote, error } = await client.from(table).select('*');
+      if (error) throw error;
+      await db.transaction('rw', t, async () => {
+        for (const { user_id: _u, ...r } of remote ?? []) {
+          const local = await t.get(r.id);
+          if (!local || (!local._dirty && local.updated_at !== r.updated_at) || r.updated_at > local.updated_at) {
+            await t.put({ ...r, _dirty: 0 });
+          }
+        }
+      });
+    }
+    lastSyncedAt = new Date().toISOString();
+    state = 'idle';
+  } catch (e) {
+    console.error('Sync failed', e);
+    state = 'error';
+  }
+  emit();
+}
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+export function scheduleSync(delay = 1500) {
+  if (!supabase) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void syncNow(), delay);
+}
+
+let started = false;
+export function startSyncLoop() {
+  if (!supabase || started) return;
+  started = true;
+  onLocalWrite(() => scheduleSync());
+  window.addEventListener('online', () => void syncNow());
+  window.addEventListener('offline', () => {
+    state = 'offline';
+    emit();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void syncNow();
+  });
+  setInterval(() => void syncNow(), 60_000);
+  void syncNow();
+}
+
+/** Wipe local data (used on sign-out so the next user starts clean). */
+export async function clearLocal() {
+  await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear()]);
+}

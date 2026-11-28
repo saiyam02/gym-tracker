@@ -1,0 +1,173 @@
+import { ChevronRight, Flame, Play, Plus, Trophy } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Heatmap } from '../components/Heatmap';
+import { Button, Card, Page, SectionTitle } from '../components/ui';
+import { useAuth } from '../lib/auth';
+import { useActive, useRoutines } from '../lib/hooks';
+import { daysSince, fmtVolume, fmtW, PR_LABEL, weekStart, weekStats, fmtDuration } from '../lib/stats';
+import { useStats } from '../lib/useStats';
+import { startWorkout, WELCOME_BACK_DAYS } from '../lib/workout';
+
+export default function Home() {
+  const nav = useNavigate();
+  const { session } = useAuth();
+  const active = useActive();
+  const routines = useRoutines() ?? [];
+  const { workouts, prsByWorkout, streak, settings, ex, badges } = useStats();
+
+  const firstName = (session?.user.user_metadata?.full_name as string | undefined)?.split(' ')[0];
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const lastDays = workouts[0] ? daysSince(workouts[0].started_at) : null;
+  const goal = settings.weekly_goal;
+  const pct = Math.min(1, streak.thisWeekCount / goal);
+
+  const thisWeek = weekStats(workouts, weekStart(new Date()), prsByWorkout);
+  const lw = weekStart(new Date());
+  lw.setDate(lw.getDate() - 7);
+  const lastWeek = weekStats(workouts, lw, prsByWorkout);
+
+  const recentPRs = workouts
+    .flatMap((w) => (prsByWorkout.get(w.id) ?? []).map((p) => ({ ...p, date: w.started_at })))
+    .slice(0, 4);
+  const earned = badges.filter((b) => b.earned).length;
+
+  const start = async (routineId?: string) => {
+    if (!active) await startWorkout({ routine: routines.find((r) => r.id === routineId), history: workouts });
+    nav('/workout');
+  };
+
+  return (
+    <Page>
+      <div className="pt-2">
+        <div className="text-sm text-muted">{greet}{firstName ? `, ${firstName}` : ''} 👋</div>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {streak.thisWeekCount >= goal ? 'Weekly goal smashed! 🎉' : lastDays === 0 ? 'Nice work today!' : 'Ready to lift?'}
+        </h1>
+      </div>
+
+      {lastDays != null && lastDays >= WELCOME_BACK_DAYS && (
+        <Card className="mt-4 border-accent/40 bg-accent-dim">
+          <div className="font-semibold">👋 Welcome back!</div>
+          <div className="mt-1 text-sm text-white/80">
+            It's been {lastDays} days. Your last weights are saved, and we'll pre-fill them at ~85% so you can ease back in safely.
+          </div>
+        </Card>
+      )}
+
+      {/* Weekly goal + streak */}
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Card className="flex items-center gap-3">
+          <Ring pct={pct} label={`${streak.thisWeekCount}/${goal}`} />
+          <div>
+            <div className="text-xs text-muted">This week</div>
+            <div className="font-semibold leading-tight">{streak.thisWeekCount >= goal ? 'Goal hit ✅' : `${goal - streak.thisWeekCount} to go`}</div>
+          </div>
+        </Card>
+        <Card className="flex items-center gap-3">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-orange-500/15">
+            <Flame className="text-orange-400" size={28} />
+          </div>
+          <div>
+            <div className="text-xs text-muted">Week streak</div>
+            <div className="text-2xl font-bold leading-tight">{streak.streak}</div>
+            <div className="text-[11px] text-muted">Best {streak.best}</div>
+          </div>
+        </Card>
+      </div>
+
+      <Button size="lg" className="mt-4 w-full" onClick={() => start()}>
+        {active ? <><Play size={20} /> Continue workout</> : <><Plus size={20} /> Start empty workout</>}
+      </Button>
+
+      {routines.length > 0 && !active && (
+        <>
+          <SectionTitle right={<button onClick={() => nav('/routines')} className="text-sm text-accent">All</button>}>Quick start</SectionTitle>
+          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4">
+            {routines.slice(0, 8).map((r) => (
+              <button key={r.id} onClick={() => start(r.id)} className="w-40 shrink-0 rounded-2xl border border-line bg-card p-3 text-left active:bg-card2">
+                <div className="truncate font-semibold">{r.name}</div>
+                <div className="mt-0.5 truncate text-xs text-muted">{r.exercises.map((e) => ex.get(e.exerciseId).name).join(', ') || 'No exercises'}</div>
+                <div className="mt-3 flex items-center gap-1 text-sm text-accent"><Play size={14} /> Start</div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <SectionTitle>This week vs last week</SectionTitle>
+      <Card className="grid grid-cols-3 gap-2 text-center">
+        <Compare label="Workouts" cur={thisWeek.workouts} prev={lastWeek.workouts} fmt={(n) => String(n)} />
+        <Compare label="Volume" cur={thisWeek.volume} prev={lastWeek.volume} fmt={(n) => fmtVolume(n, settings.unit)} />
+        <Compare label="PRs" cur={thisWeek.prs} prev={lastWeek.prs} fmt={(n) => String(n)} />
+      </Card>
+      {thisWeek.minutes > 0 && <div className="mt-1 text-center text-xs text-muted">{fmtDuration(thisWeek.minutes * 60)} trained this week</div>}
+
+      <SectionTitle right={<button onClick={() => nav('/progress')} className="text-sm text-accent">Details</button>}>Consistency</SectionTitle>
+      <Card><Heatmap workouts={workouts} /></Card>
+
+      {recentPRs.length > 0 && (
+        <>
+          <SectionTitle>Recent PRs</SectionTitle>
+          <Card className="divide-y divide-line p-0">
+            {recentPRs.map((p, i) => (
+              <button key={i} onClick={() => nav(`/exercises/${p.exerciseId}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                <Trophy size={18} className="text-yellow-400" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{ex.get(p.exerciseId).name}</div>
+                  <div className="text-xs text-muted">{PR_LABEL[p.kind]} · {new Date(p.date).toLocaleDateString()}</div>
+                </div>
+                <div className="font-semibold">{p.kind === 'weight' || p.kind === 'e1rm' ? fmtW(p.value, settings.unit) : p.kind === 'duration' ? fmtDuration(p.value) : `${p.value} reps`}</div>
+              </button>
+            ))}
+          </Card>
+        </>
+      )}
+
+      <Card className="mt-4 flex items-center gap-3" onClick={() => nav('/progress#badges')}>
+        <div className="text-3xl">🎖️</div>
+        <div className="flex-1">
+          <div className="font-semibold">Badges</div>
+          <div className="text-sm text-muted">{earned} of {badges.length} earned</div>
+        </div>
+        <ChevronRight className="text-muted" />
+      </Card>
+
+      {workouts.length === 0 && (
+        <Card className="mt-4">
+          <div className="font-semibold">🌱 Day 1 starts now</div>
+          <div className="mt-1 text-sm text-muted">
+            Tap <b>Start empty workout</b>, add any exercises and log your sets. Every weight you lift is saved, so you'll never forget it again.
+          </div>
+        </Card>
+      )}
+    </Page>
+  );
+}
+
+function Ring({ pct, label }: { pct: number; label: string }) {
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="relative h-14 w-14">
+      <svg viewBox="0 0 56 56" className="h-14 w-14 -rotate-90">
+        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--color-card2)" strokeWidth="6" />
+        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--color-accent)" strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} className="transition-all duration-700" />
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center text-sm font-bold">{label}</div>
+    </div>
+  );
+}
+
+function Compare({ label, cur, prev, fmt }: { label: string; cur: number; prev: number; fmt: (n: number) => string }) {
+  const diff = cur - prev;
+  return (
+    <div>
+      <div className="text-xs text-muted">{label}</div>
+      <div className="text-lg font-bold">{fmt(cur)}</div>
+      <div className={`text-[11px] ${diff > 0 ? 'text-accent' : diff < 0 ? 'text-red-400' : 'text-muted'}`}>
+        {diff === 0 ? '= last week' : `${diff > 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))}`}
+      </div>
+    </div>
+  );
+}

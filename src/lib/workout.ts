@@ -1,0 +1,103 @@
+import type { ActiveWorkout, Exercise, RoutineRow, WorkoutRow, WorkoutSet } from '../types';
+import { db, getActive, saveRow, setActive, uid } from './db';
+import { daysSince, detectPRs, lastSession, roundTo, type PR } from './stats';
+
+/** Days off after which we suggest easing back in. */
+export const WELCOME_BACK_DAYS = 10;
+export const WELCOME_BACK_FACTOR = 0.85;
+
+export const emptySet = (): WorkoutSet => ({ weight: null, reps: null, duration: null, warmup: false, done: false });
+
+/** Pre-fill sets from the last time you did this exercise (scaled down after a long break). */
+export function prefillSets(exerciseId: string, count: number | null, history: WorkoutRow[]): WorkoutSet[] {
+  const last = lastSession(history, exerciseId);
+  const longBreak = history.length > 0 && daysSince(history[0].started_at) >= WELCOME_BACK_DAYS;
+  if (!last) return Array.from({ length: count ?? 3 }, emptySet);
+  const working = last.sets.filter((s) => !s.warmup);
+  const src = working.length ? working : last.sets;
+  const n = count ?? src.length;
+  return Array.from({ length: n }, (_, i) => {
+    const s = src[Math.min(i, src.length - 1)];
+    const weight = s.weight != null && longBreak ? roundTo(s.weight * WELCOME_BACK_FACTOR, 1.25) : s.weight;
+    return { weight, reps: s.reps, duration: s.duration, warmup: false, done: false };
+  });
+}
+
+export async function startWorkout(opts: { routine?: RoutineRow; history: WorkoutRow[] }) {
+  const existing = await getActive();
+  if (existing) return existing;
+  const { routine, history } = opts;
+  const now = new Date();
+  const w: ActiveWorkout = {
+    id: uid(),
+    name: routine?.name ?? defaultName(now),
+    routine_id: routine?.id ?? null,
+    started_at: now.toISOString(),
+    exercises: (routine?.exercises ?? []).map((re) => ({
+      exerciseId: re.exerciseId,
+      sets: prefillSets(re.exerciseId, re.sets, history),
+    })),
+  };
+  await setActive(w);
+  return w;
+}
+
+function defaultName(d: Date) {
+  const h = d.getHours();
+  const part = h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
+  return `${part} Workout`;
+}
+
+export async function finishWorkout(
+  active: ActiveWorkout,
+  history: WorkoutRow[],
+  typeOf: (id: string) => Exercise['type'],
+): Promise<{ workout: WorkoutRow; prs: PR[] } | null> {
+  const exercises = active.exercises
+    .map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) }))
+    .filter((e) => e.sets.length > 0);
+  if (!exercises.length) return null;
+  const prs = detectPRs(history, exercises, typeOf);
+  const workout = await saveRow<WorkoutRow>('workouts', {
+    id: active.id,
+    name: active.name.trim() || 'Workout',
+    routine_id: active.routine_id,
+    started_at: active.started_at,
+    finished_at: new Date().toISOString(),
+    exercises,
+    notes: null,
+  });
+  await setActive(null);
+  return { workout, prs };
+}
+
+export const discardWorkout = () => setActive(null);
+
+export async function saveAsRoutine(name: string, exercises: { exerciseId: string; sets: unknown[] }[]) {
+  return saveRow<RoutineRow>('routines', {
+    id: uid(),
+    name,
+    exercises: exercises.map((e) => ({ exerciseId: e.exerciseId, sets: Math.max(1, e.sets.length) })),
+  });
+}
+
+export async function exportData() {
+  const [settings, custom_exercises, exercise_prefs, routines, workouts] = await Promise.all([
+    db.settings.toArray(), db.custom_exercises.toArray(), db.exercise_prefs.toArray(), db.routines.toArray(), db.workouts.toArray(),
+  ]);
+  return { app: 'gym-tracker', version: 1, exported_at: new Date().toISOString(), settings, custom_exercises, exercise_prefs, routines, workouts };
+}
+
+export async function importData(json: unknown) {
+  const d = json as Record<string, unknown[]>;
+  if (!d || typeof d !== 'object' || !Array.isArray(d.workouts)) throw new Error('Not a valid Gym Tracker backup file');
+  const tables = ['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts'] as const;
+  await db.transaction('rw', tables.map((t) => db.table(t)), async () => {
+    for (const t of tables) {
+      for (const row of (d[t] ?? []) as Record<string, unknown>[]) {
+        const local = await db.table(t).get(row.id as string);
+        if (!local || (row.updated_at as string) > local.updated_at) await db.table(t).put({ ...row, _dirty: 1 });
+      }
+    }
+  });
+}

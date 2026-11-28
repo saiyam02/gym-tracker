@@ -1,0 +1,70 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  ActiveWorkout,
+  CustomExerciseRow,
+  ExercisePrefRow,
+  RoutineRow,
+  SettingsRow,
+  SyncFields,
+  WorkoutRow,
+} from '../types';
+
+export const SYNC_TABLES = ['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts'] as const;
+export type SyncTable = (typeof SYNC_TABLES)[number];
+
+class GymDB extends Dexie {
+  settings!: Table<SettingsRow, string>;
+  custom_exercises!: Table<CustomExerciseRow, string>;
+  exercise_prefs!: Table<ExercisePrefRow, string>;
+  routines!: Table<RoutineRow, string>;
+  workouts!: Table<WorkoutRow, string>;
+  /** Local-only key/value store (active workout, sync metadata). */
+  kv!: Table<{ key: string; value: unknown }, string>;
+
+  constructor() {
+    super('gym-tracker');
+    this.version(1).stores({
+      settings: 'id, _dirty',
+      custom_exercises: 'id, _dirty',
+      exercise_prefs: 'id, _dirty',
+      routines: 'id, _dirty, updated_at',
+      workouts: 'id, _dirty, started_at',
+      kv: 'key',
+    });
+  }
+}
+
+export const db = new GymDB();
+
+export const uid = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+// ---- write helpers: every write marks the row dirty and schedules a sync ----
+
+type Listener = () => void;
+const writeListeners = new Set<Listener>();
+export const onLocalWrite = (fn: Listener) => {
+  writeListeners.add(fn);
+  return () => writeListeners.delete(fn);
+};
+
+export async function saveRow<T extends SyncFields>(table: SyncTable, row: Omit<T, 'updated_at' | '_dirty' | 'deleted'> & { deleted?: boolean }) {
+  const full = { deleted: false, ...row, updated_at: new Date().toISOString(), _dirty: 1 as const };
+  await db.table(table).put(full);
+  writeListeners.forEach((fn) => fn());
+  return full as unknown as T;
+}
+
+export async function deleteRow(table: SyncTable, id: string) {
+  const existing = await db.table(table).get(id);
+  if (!existing) return;
+  await db.table(table).put({ ...existing, deleted: true, updated_at: new Date().toISOString(), _dirty: 1 });
+  writeListeners.forEach((fn) => fn());
+}
+
+// ---- active workout (local only) ----
+
+export const getActive = async () => ((await db.kv.get('active'))?.value as ActiveWorkout | undefined) ?? null;
+export const setActive = (w: ActiveWorkout | null) => (w ? db.kv.put({ key: 'active', value: w }) : db.kv.delete('active'));

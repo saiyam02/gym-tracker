@@ -1,0 +1,85 @@
+-- Gym Tracker schema
+-- Run this in Supabase Dashboard → SQL Editor → New query → Run.
+--
+-- Every table uses a composite primary key (user_id, id) and soft deletes,
+-- which keeps the offline-first sync simple: the app upserts dirty rows and
+-- pulls everything back, resolving conflicts by `updated_at` (last write wins).
+
+-- ---------- settings (one row per user, id = 'settings') ----------
+create table if not exists public.settings (
+  user_id      uuid not null default auth.uid() references auth.users on delete cascade,
+  id           text not null,
+  unit         text not null default 'kg' check (unit in ('kg', 'lb')),
+  weekly_goal  int  not null default 3,
+  rest_seconds int  not null default 90,
+  deleted      boolean not null default false,
+  updated_at   timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- custom exercises created by the user ----------
+create table if not exists public.custom_exercises (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null,
+  name       text not null,
+  muscle     text not null,
+  equipment  text,
+  type       text not null default 'weight' check (type in ('weight', 'bodyweight', 'time')),
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- per-exercise preferences (custom video link, personal notes) ----------
+create table if not exists public.exercise_prefs (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null, -- exercise id
+  video_url  text,
+  notes      text,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- saved routines ----------
+-- exercises: [{ "exerciseId": "bench-press", "sets": 3 }, ...]
+create table if not exists public.routines (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null,
+  name       text not null,
+  exercises  jsonb not null default '[]'::jsonb,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- finished workouts ----------
+-- exercises: [{ "exerciseId": "...", "sets": [{ "weight": 40, "reps": 8, "duration": null, "warmup": false, "done": true }] }]
+create table if not exists public.workouts (
+  user_id     uuid not null default auth.uid() references auth.users on delete cascade,
+  id          text not null,
+  name        text not null,
+  routine_id  text,
+  started_at  timestamptz not null,
+  finished_at timestamptz not null,
+  exercises   jsonb not null default '[]'::jsonb,
+  notes       text,
+  deleted     boolean not null default false,
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists workouts_user_started_idx on public.workouts (user_id, started_at desc);
+
+-- ---------- Row Level Security: each user sees only their own rows ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "own rows" on public.%I', t);
+    execute format(
+      'create policy "own rows" on public.%I for all to authenticated
+         using (auth.uid() = user_id) with check (auth.uid() = user_id)', t);
+  end loop;
+end $$;
