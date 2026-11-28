@@ -51,36 +51,42 @@ async function doSync() {
 
   state = 'syncing';
   emit();
+  let hadError = false;
   try {
     for (const table of SYNC_TABLES) {
-      const t = db.table(table);
+      try {
+        const t = db.table(table);
 
-      // push
-      const dirty = await t.where('_dirty').equals(1).toArray();
-      if (dirty.length) {
-        const rows = dirty.map(({ _dirty, ...r }) => ({ ...r, user_id: userId }));
-        const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
+        // push
+        const dirty = await t.where('_dirty').equals(1).toArray();
+        if (dirty.length) {
+          const rows = dirty.map(({ _dirty, ...r }) => ({ ...r, user_id: userId }));
+          const { error } = await client.from(table).upsert(rows, { onConflict: 'user_id,id' });
+          if (error) throw error;
+          await db.transaction('rw', t, async () => {
+            for (const r of dirty) {
+              const cur = await t.get(r.id);
+              // only clear the flag if the row wasn't edited again while we were pushing
+              if (cur && cur.updated_at === r.updated_at) await t.update(r.id, { _dirty: 0 });
+            }
+          });
+        }
+
+        // pull
+        const { data: remote, error } = await client.from(table).select('*');
         if (error) throw error;
         await db.transaction('rw', t, async () => {
-          for (const r of dirty) {
-            const cur = await t.get(r.id);
-            // only clear the flag if the row wasn't edited again while we were pushing
-            if (cur && cur.updated_at === r.updated_at) await t.update(r.id, { _dirty: 0 });
+          for (const { user_id: _u, ...r } of remote ?? []) {
+            const local = await t.get(r.id);
+            if (!local || (!local._dirty && local.updated_at !== r.updated_at) || r.updated_at > local.updated_at) {
+              await t.put({ ...r, _dirty: 0 });
+            }
           }
         });
+      } catch (tableErr) {
+        console.warn(`Sync skipped ${table}:`, tableErr);
+        hadError = true;
       }
-
-      // pull
-      const { data: remote, error } = await client.from(table).select('*');
-      if (error) throw error;
-      await db.transaction('rw', t, async () => {
-        for (const { user_id: _u, ...r } of remote ?? []) {
-          const local = await t.get(r.id);
-          if (!local || (!local._dirty && local.updated_at !== r.updated_at) || r.updated_at > local.updated_at) {
-            await t.put({ ...r, _dirty: 0 });
-          }
-        }
-      });
     }
     // upload progress photos taken while offline
     const pending = await db.photos.where('uploaded').equals(0).toArray();
@@ -90,7 +96,7 @@ async function doSync() {
       await db.photos.update(ph.id, { uploaded: 1 });
     }
     lastSyncedAt = new Date().toISOString();
-    state = 'idle';
+    state = hadError ? 'error' : 'idle';
   } catch (e) {
     console.error('Sync failed', e);
     state = 'error';

@@ -63,6 +63,8 @@ export interface SyncFields {
 export type Sex = 'male' | 'female';
 export type Ethnicity = 'south_asian' | 'east_asian' | 'southeast_asian' | 'white' | 'black' | 'hispanic' | 'middle_eastern' | 'other';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'active';
+export type NutritionGoal = 'cut' | 'recomp' | 'bulk' | 'custom';
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 
 export interface SettingsRow extends SyncFields {
   unit: Unit;
@@ -74,6 +76,12 @@ export interface SettingsRow extends SyncFields {
   height_cm?: number | null;
   ethnicity?: Ethnicity | null;
   activity?: Activity | null;
+  // nutrition preferences
+  nutrition_goal?: NutritionGoal | null;
+  eat_back_workout_kcal?: boolean | null;
+  custom_kcal?: number | null;
+  custom_protein_g?: number | null;
+  water_goal_ml?: number | null;
 }
 
 export type BodyFatSource = 'tape' | 'photo' | 'manual';
@@ -149,4 +157,93 @@ export interface ActiveWorkout {
   exercises: WorkoutExercise[];
   /** Set when editing an already-finished workout: keeps its original finish time. */
   editing_finished_at?: string;
+}
+
+// ---------------- nutrition & food logging ----------------
+
+export type FoodState = 'raw' | 'cooked' | 'prepared';
+export type FoodSource = 'verified' | 'barcode' | 'label' | 'ai' | 'recipe' | 'custom';
+
+export interface FoodPortion {
+  label: string; // e.g. '1 medium egg', '1 scoop', '1 tbsp'
+  grams: number;
+}
+
+/** Normalized food definition (per 100g) from verified DB, barcode, label OCR, or custom. */
+export interface FoodItem {
+  id: string;
+  name: string;
+  brand?: string | null;
+  barcode?: string | null;
+  category?: string;
+  state?: FoodState | null;
+  /** Optional id of the raw/cooked counterpart so users can toggle Raw ↔ Cooked in 1 tap. */
+  counterpart_id?: string | null;
+  kcal_100g: number;
+  protein_100g: number;
+  carbs_100g: number;
+  fat_100g: number;
+  fiber_100g?: number | null;
+  portions?: FoodPortion[];
+  source: FoodSource;
+}
+
+export interface CustomFoodRow extends SyncFields {
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  state: FoodState | null;
+  kcal_100g: number;
+  protein_100g: number;
+  carbs_100g: number;
+  fat_100g: number;
+  fiber_100g: number | null;
+  serving_name: string | null;
+  serving_g: number | null;
+  source?: FoodSource | null;
+}
+
+export interface FoodLogEntry {
+  id: string;
+  meal: MealSlot;
+  name: string;
+  brand?: string | null;
+  state?: FoodState | null;
+  grams: number;
+  portion_label: string; // e.g. '150 g' or '2 × 1 medium egg (100g)'
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber: number;
+  source: FoodSource;
+  confidence_pct?: number | null;
+  food_id?: string | null;
+  logged_at: string;
+}
+
+/** One row per calendar day (id = 'YYYY-MM-DD'). */
+export interface FoodDayRow extends SyncFields {
+  entries: FoodLogEntry[];
+  water_ml: number;
+}
+
+export interface SavedMealItem {
+  name: string;
+  brand?: string | null;
+  state?: FoodState | null;
+  grams: number;
+  portion_label: string;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber: number;
+  food_id?: string | null;
+}
+
+export interface SavedMealRow extends SyncFields {
+  name: string;
+  servings: number; // e.g. 1 for a personal meal, 4 for a 4-portion pot
+  items: SavedMealItem[];
 }

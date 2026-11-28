@@ -1,4 +1,4 @@
-import { CalendarDays, Dumbbell, Home, LineChart, ListChecks } from 'lucide-react';
+import { CalendarDays, Dumbbell, Home, LineChart, ListChecks, Utensils } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useActive } from '../lib/hooks';
 import { fmtClock } from '../lib/stats';
@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 const TABS = [
   { to: '/', icon: Home, label: 'Home' },
+  { to: '/food', icon: Utensils, label: 'Food' },
   { to: '/history', icon: CalendarDays, label: 'History' },
   { to: '/routines', icon: ListChecks, label: 'Routines' },
   { to: '/exercises', icon: Dumbbell, label: 'Exercises' },
@@ -21,9 +22,9 @@ export function BottomNav() {
             key={to}
             to={to}
             end={to === '/'}
-            className={({ isActive }) => `flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] ${isActive ? 'text-accent' : 'text-muted'}`}
+            className={({ isActive }) => `flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[10px] ${isActive ? 'text-accent' : 'text-muted'}`}
           >
-            <Icon size={22} />
+            <Icon size={20} />
             {label}
           </NavLink>
         ))}

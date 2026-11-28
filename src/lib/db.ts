@@ -3,14 +3,27 @@ import type {
   ActiveWorkout,
   BodyLogRow,
   CustomExerciseRow,
+  CustomFoodRow,
   ExercisePrefRow,
+  FoodDayRow,
   RoutineRow,
+  SavedMealRow,
   SettingsRow,
   SyncFields,
   WorkoutRow,
 } from '../types';
 
-export const SYNC_TABLES = ['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts', 'body_logs'] as const;
+export const SYNC_TABLES = [
+  'settings',
+  'custom_exercises',
+  'exercise_prefs',
+  'routines',
+  'workouts',
+  'body_logs',
+  'food_days',
+  'custom_foods',
+  'saved_meals',
+] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 class GymDB extends Dexie {
@@ -20,6 +33,9 @@ class GymDB extends Dexie {
   routines!: Table<RoutineRow, string>;
   workouts!: Table<WorkoutRow, string>;
   body_logs!: Table<BodyLogRow, string>;
+  food_days!: Table<FoodDayRow, string>;
+  custom_foods!: Table<CustomFoodRow, string>;
+  saved_meals!: Table<SavedMealRow, string>;
   /** Local-only cache of progress photos (uploaded to Supabase Storage when online). */
   photos!: Table<{ id: string; blob: Blob; uploaded: 0 | 1 }, string>;
   /** Local-only key/value store (active workout, sync metadata). */
@@ -38,6 +54,11 @@ class GymDB extends Dexie {
     this.version(2).stores({
       body_logs: 'id, _dirty, date',
       photos: 'id, uploaded',
+    });
+    this.version(3).stores({
+      food_days: 'id, _dirty',
+      custom_foods: 'id, _dirty, barcode',
+      saved_meals: 'id, _dirty, updated_at',
     });
   }
 }

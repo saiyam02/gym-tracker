@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  build: { chunkSizeWarningLimit: 2500 },
+  build: { chunkSizeWarningLimit: 3200 },
   plugins: [
     react(),
     tailwindcss(),

@@ -207,7 +207,13 @@ export interface MuscleEstimate {
  *   overload     = 1.0 if you set a PR within the last 4 weeks, else 0.7
  * Long breaks (> 3 weeks off) slowly reduce the total. It can never exceed the realistic max.
  */
-export function muscleModel(workoutsDesc: WorkoutRow[], prsByWorkout: Map<string, PR[]>, sex: Sex, age: number | null): MuscleEstimate {
+export function muscleModel(
+  workoutsDesc: WorkoutRow[],
+  prsByWorkout: Map<string, PR[]>,
+  sex: Sex,
+  age: number | null,
+  nutritionFactorByWeek?: Map<number, number>,
+): MuscleEstimate {
   const empty: MuscleEstimate = { total: 0, low: 0, high: 0, thisWeek: 0, byWeek: [], maxMonthly: 0 };
   if (!workoutsDesc.length) return empty;
   const asc = [...workoutsDesc].reverse();
@@ -251,7 +257,8 @@ export function muscleModel(workoutsDesc: WorkoutRow[], prsByWorkout: Map<string
     for (let j = 0; j < 4; j++) if (prWeeks.has(k - j * WEEK)) overload = 1;
     // first 2 weeks: no PRs possible yet, don't penalise
     if (i < 2) overload = 1;
-    const gain = weeklyMax * consistency * overload;
+    const nutFactor = nutritionFactorByWeek?.get(k) ?? 1;
+    const gain = weeklyMax * consistency * overload * nutFactor;
     total += gain;
     entry.gain = gain;
     if (k >= now) thisWeek = gain;

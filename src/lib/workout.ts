@@ -1,5 +1,5 @@
 import type { ActiveWorkout, Exercise, RoutineRow, WorkoutRow, WorkoutSet } from '../types';
-import { db, getActive, saveRow, setActive, uid } from './db';
+import { db, getActive, saveRow, setActive, SYNC_TABLES, uid } from './db';
 import { daysSince, detectPRs, lastSession, roundTo, type PR } from './stats';
 
 /** Days off after which we suggest easing back in. */
@@ -108,18 +108,15 @@ export async function saveAsRoutine(name: string, exercises: { exerciseId: strin
 }
 
 export async function exportData() {
-  const [settings, custom_exercises, exercise_prefs, routines, workouts] = await Promise.all([
-    db.settings.toArray(), db.custom_exercises.toArray(), db.exercise_prefs.toArray(), db.routines.toArray(), db.workouts.toArray(),
-  ]);
-  return { app: 'gym-tracker', version: 1, exported_at: new Date().toISOString(), settings, custom_exercises, exercise_prefs, routines, workouts };
+  const entries = await Promise.all(SYNC_TABLES.map(async (t) => [t, await db.table(t).toArray()] as const));
+  return { app: 'gym-tracker', version: 2, exported_at: new Date().toISOString(), ...Object.fromEntries(entries) };
 }
 
 export async function importData(json: unknown) {
   const d = json as Record<string, unknown[]>;
   if (!d || typeof d !== 'object' || !Array.isArray(d.workouts)) throw new Error('Not a valid Gym Tracker backup file');
-  const tables = ['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts'] as const;
-  await db.transaction('rw', tables.map((t) => db.table(t)), async () => {
-    for (const t of tables) {
+  await db.transaction('rw', SYNC_TABLES.map((t) => db.table(t)), async () => {
+    for (const t of SYNC_TABLES) {
       for (const row of (d[t] ?? []) as Record<string, unknown>[]) {
         const local = await db.table(t).get(row.id as string);
         if (!local || (row.updated_at as string) > local.updated_at) await db.table(t).put({ ...row, _dirty: 1 });

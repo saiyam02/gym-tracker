@@ -4,7 +4,8 @@ import { Heatmap } from '../components/Heatmap';
 import { Button, Card, Page, SectionTitle } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useActive, useRoutines } from '../lib/hooks';
-import { daysSince, fmtDuration, fmtPR, fmtVolume, PR_LABEL, weekStart, weekStats } from '../lib/stats';
+import { dayKey, daysSince, fmtDuration, fmtPR, fmtVolume, PR_LABEL, weekStart, weekStats } from '../lib/stats';
+import { sumMacros } from '../lib/nutrition';
 import { useStats } from '../lib/useStats';
 import { profileComplete } from '../lib/body';
 import { round, toDisplay } from '../lib/stats';
@@ -15,7 +16,10 @@ export default function Home() {
   const { session } = useAuth();
   const active = useActive();
   const routines = useRoutines() ?? [];
-  const { workouts, prsByWorkout, streak, settings, ex, badges, calories, muscle, comp, hasWeight } = useStats();
+  const { workouts, prsByWorkout, streak, settings, ex, badges, calories, muscle, comp, hasWeight, foodDays, targetsForDay } = useStats();
+  const todayKey = dayKey(new Date());
+  const todayFood = sumMacros(foodDays.find((f) => f.id === todayKey)?.entries ?? []);
+  const todayTargets = targetsForDay(todayKey);
 
   const firstName = (session?.user.user_metadata?.full_name as string | undefined)?.split(' ')[0];
   const hour = new Date().getHours();
@@ -101,6 +105,20 @@ export default function Home() {
           </div>
         </>
       )}
+
+      <SectionTitle right={<button onClick={() => nav('/food')} className="text-sm text-accent">Log food</button>}>Nutrition today</SectionTitle>
+      <Card onClick={() => nav('/food')} className="flex items-center gap-3">
+        <div className="flex-1">
+          <div className="flex items-baseline justify-between">
+            <span className="text-lg font-bold tabular-nums">{todayFood.kcal.toLocaleString()} <span className="text-xs font-normal text-muted">/ {todayTargets.kcal.toLocaleString()} kcal</span></span>
+            <span className="text-xs font-semibold text-accent tabular-nums">{Math.round(todayFood.protein)} / {todayTargets.protein}g P</span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-card2">
+            <div className="h-full bg-accent transition-all" style={{ width: `${Math.min(100, (todayFood.kcal / Math.max(1, todayTargets.kcal)) * 100)}%` }} />
+          </div>
+        </div>
+        <ChevronRight className="shrink-0 text-muted" />
+      </Card>
 
       <SectionTitle right={<button onClick={() => nav('/body')} className="text-sm text-accent">Body</button>}>Your body</SectionTitle>
       {profileComplete(settings) && hasWeight ? (

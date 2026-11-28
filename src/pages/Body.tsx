@@ -1,5 +1,6 @@
 import { Camera, Flame, Info, Pencil, Ruler, Scale, Sparkles, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { CartesianGrid, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis, ComposedChart } from 'recharts';
 import { AIPhotoSheet, BodyLogSheet } from '../components/BodyLogSheets';
 import { ProfileForm } from '../components/ProfileForm';
@@ -12,7 +13,7 @@ import { useStats } from '../lib/useStats';
 import type { BodyLogRow } from '../types';
 
 export default function Body() {
-  const { settings, comp, muscle, totalKcal, bodyLogs, workouts, calories, hasWeight } = useStats();
+  const { settings, comp, muscle, totalKcal, bodyLogs, workouts, calories, hasWeight, tdee } = useStats();
   const unit = settings.unit;
   const [sheet, setSheet] = useState<null | 'weight' | 'tape' | 'ai' | 'profile'>(null);
   const [info, setInfo] = useState<null | 'kcal' | 'muscle' | 'fat' | 'bf'>(null);
@@ -137,12 +138,22 @@ export default function Body() {
 
       {maintenance && (
         <>
-          <SectionTitle>Daily energy</SectionTitle>
-          <Card className="text-sm">
-            <div className="flex justify-between"><span className="text-muted">Maintenance calories</span><b>≈ {Math.round(maintenance / 10) * 10} kcal/day</b></div>
-            <div className="mt-2 text-xs text-muted">
-              Resting metabolism (Mifflin-St Jeor) × your daily activity + your average training burn. Eat about <b>300–500 kcal below</b> this to lose fat while building muscle,
-              or at maintenance to recomp. Aim for <b>~{Math.round((lastWeight ?? 70) * 1.6)}–{Math.round((lastWeight ?? 70) * 2.2)} g protein/day</b>.
+          <SectionTitle right={<Link to="/food" className="text-sm text-accent">Food log</Link>}>Daily energy & TDEE</SectionTitle>
+          <Card className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted">{tdee.isAdaptive ? '⚡ Adaptive TDEE (personal)' : '📐 Formula TDEE'}</span>
+              <b>≈ {tdee.totalTdee.toLocaleString()} kcal/day</b>
+            </div>
+            {tdee.avgIntake7 != null && (
+              <div className="flex justify-between text-xs">
+                <span className="text-muted">7-day average eaten</span>
+                <span><b>{tdee.avgIntake7.toLocaleString()} kcal</b> · <b>{tdee.avgProtein7}g protein</b></span>
+              </div>
+            )}
+            <div className="text-xs text-muted">
+              {tdee.isAdaptive
+                ? `Calibrated directly from ${tdee.completeDays28} days of food logs + your smoothed scale weight trend.`
+                : `Log at least 10 complete days in the Food tab (${tdee.completeDays28}/10 so far) + 4 weigh-ins to unlock personal Adaptive TDEE.`}
             </div>
           </Card>
         </>

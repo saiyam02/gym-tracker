@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { cloudEnabled } from './lib/supabase';
 import Body from './pages/Body';
 import ExerciseDetail from './pages/ExerciseDetail';
+import Food from './pages/Food';
 import History from './pages/History';
 import Home from './pages/Home';
 import Library from './pages/Library';
@@ -33,6 +34,7 @@ function Shell() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/food" element={<Food />} />
         <Route path="/workout" element={<Workout />} />
         <Route path="/history" element={<History />} />
         <Route path="/history/:id" element={<WorkoutDetail />} />
