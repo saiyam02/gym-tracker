@@ -1,4 +1,4 @@
-import { BookmarkPlus, Trash2, Trophy } from 'lucide-react';
+import { BookmarkPlus, Pencil, Repeat, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Field } from '../components/ExercisePicker';
@@ -7,14 +7,16 @@ import { celebrate } from '../lib/celebrate';
 import { deleteRow } from '../lib/db';
 import { fmtDuration, fmtSet, fmtVolume, fmtW, PR_LABEL, volumeComparison, workoutSetCount, workoutVolume, type PR } from '../lib/stats';
 import { useStats } from '../lib/useStats';
-import { saveAsRoutine } from '../lib/workout';
+import { useActive } from '../lib/hooks';
+import { editWorkout, saveAsRoutine, startWorkout } from '../lib/workout';
 
 export default function WorkoutDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const loc = useLocation();
   const state = loc.state as { justFinished?: boolean; prs?: PR[] } | null;
-  const { workouts, loaded, prsByWorkout, settings, ex } = useStats();
+  const { workouts, loaded, prsByWorkout, settings, ex, calories, hasWeight } = useStats();
+  const active = useActive();
   const w = workouts.find((x) => x.id === id);
   const [saveOpen, setSaveOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
@@ -56,10 +58,15 @@ export default function WorkoutDetail() {
         <Header back title={w.name} sub={new Date(w.started_at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} />
       )}
 
-      <div className="mt-4 grid grid-cols-3 gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2">
         <Stat label="Duration" value={fmtDuration(duration)} />
         <Stat label="Volume" value={fmtVolume(volume, settings.unit)} />
         <Stat label="Sets" value={workoutSetCount(w)} />
+        <Stat
+          label="🔥 Calories (est.)"
+          value={`${Math.round(calories.get(w.id)?.low ?? 0)}–${Math.round(calories.get(w.id)?.high ?? 0)}`}
+          sub={hasWeight ? 'active kcal' : <Link to="/body" className="text-accent">log your weight for accuracy</Link>}
+        />
       </div>
 
       {state?.justFinished && (
@@ -110,6 +117,17 @@ export default function WorkoutDetail() {
       </div>
 
       <div className="mt-6 space-y-2">
+        {!state?.justFinished && (
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" disabled={!!active} onClick={async () => { await startWorkout({ repeat: w, history: workouts }); nav('/workout'); }}>
+              <Repeat size={18} /> Repeat
+            </Button>
+            <Button variant="secondary" disabled={!!active} onClick={async () => { if (await editWorkout(w)) nav('/workout'); }}>
+              <Pencil size={18} /> Edit
+            </Button>
+          </div>
+        )}
+        {!!active && !state?.justFinished && <p className="text-center text-xs text-muted">Finish your current workout to repeat or edit this one.</p>}
         {!w.routine_id && (
           <Button variant="secondary" className="w-full" onClick={() => setSaveOpen(true)} disabled={saved}>
             <BookmarkPlus size={18} /> {saved ? 'Saved as routine ✓' : 'Save as routine'}

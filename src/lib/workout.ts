@@ -23,15 +23,19 @@ export function prefillSets(exerciseId: string, count: number | null, history: W
   });
 }
 
-export async function startWorkout(opts: { routine?: RoutineRow; history: WorkoutRow[] }) {
+export async function startWorkout(opts: { routine?: RoutineRow; repeat?: WorkoutRow; history: WorkoutRow[] }) {
   const existing = await getActive();
   if (existing) return existing;
-  const { routine, history } = opts;
+  const { history } = opts;
+  const routine: RoutineRow | undefined = opts.routine ?? (opts.repeat && {
+    id: '', name: opts.repeat.name, deleted: false, updated_at: '',
+    exercises: opts.repeat.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: Math.max(1, e.sets.filter((s) => !s.warmup).length) })),
+  });
   const now = new Date();
   const w: ActiveWorkout = {
     id: uid(),
     name: routine?.name ?? defaultName(now),
-    routine_id: routine?.id ?? null,
+    routine_id: opts.routine?.id ?? opts.repeat?.routine_id ?? null,
     started_at: now.toISOString(),
     exercises: (routine?.exercises ?? []).map((re) => ({
       exerciseId: re.exerciseId,
@@ -48,6 +52,16 @@ function defaultName(d: Date) {
   return `${part} Workout`;
 }
 
+/** Load a finished workout back into the editor (keeps its date & duration). */
+export async function editWorkout(w: WorkoutRow) {
+  if (await getActive()) return false;
+  await setActive({
+    id: w.id, name: w.name, routine_id: w.routine_id, started_at: w.started_at, editing_finished_at: w.finished_at,
+    exercises: w.exercises.map((e) => ({ ...e, sets: e.sets.map((s) => ({ ...s, done: true })) })),
+  });
+  return true;
+}
+
 export async function finishWorkout(
   active: ActiveWorkout,
   history: WorkoutRow[],
@@ -57,13 +71,14 @@ export async function finishWorkout(
     .map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) }))
     .filter((e) => e.sets.length > 0);
   if (!exercises.length) return null;
-  const prs = detectPRs(history, exercises, typeOf);
+  const others = history.filter((h) => h.id !== active.id && h.started_at < active.started_at);
+  const prs = detectPRs(others, exercises, typeOf);
   const workout = await saveRow<WorkoutRow>('workouts', {
     id: active.id,
     name: active.name.trim() || 'Workout',
     routine_id: active.routine_id,
     started_at: active.started_at,
-    finished_at: new Date().toISOString(),
+    finished_at: active.editing_finished_at ?? new Date().toISOString(),
     exercises,
     notes: null,
   });

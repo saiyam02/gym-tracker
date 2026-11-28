@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Heatmap } from '../components/Heatmap';
 import { Card, Empty, Header, Page, SectionTitle, Stat, cx } from '../components/ui';
-import { fmtDuration, fmtVolume, round, volumeComparison, weekStart, weekStats, workoutSetCount, workoutVolume } from '../lib/stats';
+import { fmtDuration, fmtVolume, round, volumeComparison, weekStart, weekStats, workoutVolume } from '../lib/stats';
 import { useStats } from '../lib/useStats';
 
 export default function Progress() {
@@ -98,31 +98,23 @@ export default function Progress() {
       </div>
 
       {workouts.length > 0 && (
-        <>
-          <SectionTitle>History</SectionTitle>
-          <Card className="divide-y divide-line p-0">
-            {workouts.map((w) => {
-              const prs = prsByWorkout.get(w.id)?.length ?? 0;
-              return (
-                <button key={w.id} onClick={() => nav(`/history/${w.id}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-card2">
-                  <div className="w-11 shrink-0 text-center">
-                    <div className="text-[10px] uppercase text-muted">{new Date(w.started_at).toLocaleDateString(undefined, { month: 'short' })}</div>
-                    <div className="text-lg font-bold leading-none">{new Date(w.started_at).getDate()}</div>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{w.name}</div>
-                    <div className="text-xs text-muted">
-                      {w.exercises.length} exercises · {workoutSetCount(w)} sets · {fmtVolume(workoutVolume(w), unit)}
-                      {prs > 0 && <span className="text-yellow-400"> · 🏆 {prs}</span>}
-                    </div>
-                  </div>
-                  <ChevronRight size={18} className="text-muted" />
-                </button>
-              );
-            })}
-          </Card>
-        </>
+        <Card className="mt-6 flex items-center gap-3" onClick={() => nav('/history')}>
+          <div className="text-3xl">📅</div>
+          <div className="flex-1">
+            <div className="font-semibold">All past workouts</div>
+            <div className="text-sm text-muted">Calendar, every exercise & set, filter by exercise</div>
+          </div>
+          <ChevronRight className="text-muted" />
+        </Card>
       )}
+      <Card className="mt-2 flex items-center gap-3" onClick={() => nav('/body')}>
+        <div className="text-3xl">📏</div>
+        <div className="flex-1">
+          <div className="font-semibold">Body stats</div>
+          <div className="text-sm text-muted">Calories, muscle & fat estimates, weight trend, photos</div>
+        </div>
+        <ChevronRight className="text-muted" />
+      </Card>
     </Page>
   );
 }

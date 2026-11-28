@@ -39,10 +39,35 @@ export interface SyncFields {
   _dirty?: 0 | 1;
 }
 
+export type Sex = 'male' | 'female';
+export type Ethnicity = 'south_asian' | 'east_asian' | 'southeast_asian' | 'white' | 'black' | 'hispanic' | 'middle_eastern' | 'other';
+export type Activity = 'sedentary' | 'light' | 'moderate' | 'active';
+
 export interface SettingsRow extends SyncFields {
   unit: Unit;
   weekly_goal: number;
   rest_seconds: number;
+  // body profile (all optional until the user fills them in)
+  sex?: Sex | null;
+  birth_year?: number | null;
+  height_cm?: number | null;
+  ethnicity?: Ethnicity | null;
+  activity?: Activity | null;
+}
+
+export type BodyFatSource = 'tape' | 'photo' | 'manual';
+
+/** A weigh-in and/or measurement entry. */
+export interface BodyLogRow extends SyncFields {
+  date: string; // ISO
+  weight_kg: number | null;
+  waist_cm: number | null;
+  neck_cm: number | null;
+  hip_cm: number | null;
+  body_fat: number | null; // %
+  body_fat_source: BodyFatSource | null;
+  photo_path: string | null; // storage path of a progress photo
+  notes: string | null;
 }
 
 export interface CustomExerciseRow extends SyncFields {
@@ -96,4 +121,6 @@ export interface ActiveWorkout {
   routine_id: string | null;
   started_at: string;
   exercises: WorkoutExercise[];
+  /** Set when editing an already-finished workout: keeps its original finish time. */
+  editing_finished_at?: string;
 }

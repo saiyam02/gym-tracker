@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check, Info, Lightbulb, MoreVertical, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExercisePicker } from '../components/ExercisePicker';
 import { Stepper } from '../components/Stepper';
@@ -31,7 +31,12 @@ export default function Workout() {
 function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout) => void }) {
   const nav = useNavigate();
   const settings = useSettings();
-  const history = useWorkouts() ?? [];
+  const allHistory = useWorkouts();
+  // when editing a past workout, "last time" means sessions before it (not itself)
+  const history = useMemo(
+    () => (allHistory ?? []).filter((h) => h.id !== w.id && (!w.editing_finished_at || h.started_at < w.started_at)),
+    [allHistory, w.id, w.editing_finished_at, w.started_at],
+  );
   const ex = useExercises();
   const [picker, setPicker] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -69,7 +74,8 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
   const finish = async () => {
     restTimer.stop();
     const res = await finishWorkout(w, history, (id) => ex.get(id).type);
-    if (res) nav(`/history/${res.workout.id}`, { replace: true, state: { justFinished: true, prs: res.prs } });
+    if (res && w.editing_finished_at) nav(`/history/${res.workout.id}`, { replace: true });
+    else if (res) nav(`/history/${res.workout.id}`, { replace: true, state: { justFinished: true, prs: res.prs } });
     else nav('/', { replace: true });
   };
 
@@ -79,9 +85,15 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
         <div className="flex items-center gap-2 pt-2">
           <div className="min-w-0 flex-1">
             <input value={w.name} onChange={(e) => update({ ...w, name: e.target.value })} className="w-full bg-transparent text-xl font-bold outline-none" />
-            <div className="text-sm text-muted tabular-nums">⏱ {fmtClock(elapsed)} · {doneSets}/{totalSets} sets</div>
+            <div className="text-sm text-muted tabular-nums">
+              {w.editing_finished_at ? '✏️ Editing past workout' : `⏱ ${fmtClock(elapsed)}`} · {doneSets}/{totalSets} sets
+            </div>
           </div>
-          <Button onClick={() => (doneSets === 0 ? setConfirmDiscard(true) : setConfirmFinish(true))}>Finish</Button>
+          {w.editing_finished_at ? (
+            <Button onClick={finish} disabled={doneSets === 0}>Save</Button>
+          ) : (
+            <Button onClick={() => (doneSets === 0 ? setConfirmDiscard(true) : setConfirmFinish(true))}>Finish</Button>
+          )}
         </div>
       </div>
 
@@ -111,7 +123,7 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
         <Plus size={20} /> Add exercises
       </Button>
       <Button variant="ghost" className="mt-2 w-full text-red-400" onClick={() => setConfirmDiscard(true)}>
-        Discard workout
+        {w.editing_finished_at ? 'Cancel editing' : 'Discard workout'}
       </Button>
 
       <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={addExercises} />
@@ -129,7 +141,9 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
       </Sheet>
 
       <Sheet open={confirmDiscard} onClose={() => setConfirmDiscard(false)} title="Discard workout?">
-        <p className="text-muted">{doneSets === 0 ? 'No sets are ticked yet, so there is nothing to save.' : 'All sets from this session will be lost.'}</p>
+        <p className="text-muted">
+          {w.editing_finished_at ? 'Your changes will be thrown away. The original workout stays as it was.' : doneSets === 0 ? 'No sets are ticked yet, so there is nothing to save.' : 'All sets from this session will be lost.'}
+        </p>
         <div className="mt-5 flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={() => setConfirmDiscard(false)}>Cancel</Button>
           <Button variant="danger" className="flex-1" onClick={async () => { restTimer.stop(); await discardWorkout(); nav('/', { replace: true }); }}>

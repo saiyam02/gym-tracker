@@ -1,4 +1,4 @@
-import { ChevronRight, Flame, Play, Plus, Trophy } from 'lucide-react';
+import { ChevronRight, Flame, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Heatmap } from '../components/Heatmap';
 import { Button, Card, Page, SectionTitle } from '../components/ui';
@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth';
 import { useActive, useRoutines } from '../lib/hooks';
 import { daysSince, fmtVolume, fmtW, PR_LABEL, weekStart, weekStats, fmtDuration } from '../lib/stats';
 import { useStats } from '../lib/useStats';
+import { profileComplete } from '../lib/body';
+import { round, toDisplay } from '../lib/stats';
 import { startWorkout, WELCOME_BACK_DAYS } from '../lib/workout';
 
 export default function Home() {
@@ -13,7 +15,7 @@ export default function Home() {
   const { session } = useAuth();
   const active = useActive();
   const routines = useRoutines() ?? [];
-  const { workouts, prsByWorkout, streak, settings, ex, badges } = useStats();
+  const { workouts, prsByWorkout, streak, settings, ex, badges, calories, muscle, comp, hasWeight } = useStats();
 
   const firstName = (session?.user.user_metadata?.full_name as string | undefined)?.split(' ')[0];
   const hour = new Date().getHours();
@@ -27,6 +29,10 @@ export default function Home() {
   lw.setDate(lw.getDate() - 7);
   const lastWeek = weekStats(workouts, lw, prsByWorkout);
 
+  const thisWeekKcal = workouts
+    .filter((w) => new Date(w.started_at) >= weekStart(new Date()))
+    .reduce((a, w) => a + (calories.get(w.id)?.mid ?? 0), 0);
+
   const recentPRs = workouts
     .flatMap((w) => (prsByWorkout.get(w.id) ?? []).map((p) => ({ ...p, date: w.started_at })))
     .slice(0, 4);
@@ -39,7 +45,8 @@ export default function Home() {
 
   return (
     <Page>
-      <div className="pt-2">
+      <div className="relative pt-2">
+        <button onClick={() => nav('/settings')} className="absolute right-0 top-2 rounded-full bg-card p-2 text-muted active:bg-card2" aria-label="Settings"><Gear size={20} /></button>
         <div className="text-sm text-muted">{greet}{firstName ? `, ${firstName}` : ''} 👋</div>
         <h1 className="text-2xl font-bold tracking-tight">
           {streak.thisWeekCount >= goal ? 'Weekly goal smashed! 🎉' : lastDays === 0 ? 'Nice work today!' : 'Ready to lift?'}
@@ -93,6 +100,24 @@ export default function Home() {
             ))}
           </div>
         </>
+      )}
+
+      <SectionTitle right={<button onClick={() => nav('/body')} className="text-sm text-accent">Body</button>}>Your body</SectionTitle>
+      {profileComplete(settings) && hasWeight ? (
+        <Card onClick={() => nav('/body')} className="grid grid-cols-3 gap-2 text-center">
+          <div><div className="text-xs text-muted">🔥 This week</div><div className="text-lg font-bold">{Math.round(thisWeekKcal).toLocaleString()}</div><div className="text-[11px] text-muted">kcal burned</div></div>
+          <div><div className="text-xs text-muted">💪 Muscle</div><div className="text-lg font-bold">+{round(toDisplay(muscle.total, settings.unit)!, 2)}</div><div className="text-[11px] text-muted">{settings.unit} (est.)</div></div>
+          <div><div className="text-xs text-muted">📉 Fat</div><div className={`text-lg font-bold ${comp && comp.fatLost > 0 ? 'text-accent' : ''}`}>{comp ? `${comp.fatLost >= 0 ? '−' : '+'}${round(toDisplay(Math.abs(comp.fatLost), settings.unit)!, 1)}` : '—'}</div><div className="text-[11px] text-muted">{settings.unit} (est.)</div></div>
+        </Card>
+      ) : (
+        <Card onClick={() => nav('/body')} className="flex items-center gap-3">
+          <div className="text-3xl">📏</div>
+          <div className="flex-1">
+            <div className="font-semibold">{profileComplete(settings) ? 'Log your weight' : 'Set up your body profile'}</div>
+            <div className="text-sm text-muted">Unlock calories burned, estimated muscle gained & fat lost</div>
+          </div>
+          <ChevronRight className="text-muted" />
+        </Card>
       )}
 
       <SectionTitle>This week vs last week</SectionTitle>

@@ -1,6 +1,8 @@
 import { db, onLocalWrite, SYNC_TABLES } from './db';
 import { supabase } from './supabase';
 
+export const PHOTO_BUCKET = 'progress-photos';
+
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error' | 'disabled';
 
 let state: SyncState = supabase ? 'idle' : 'disabled';
@@ -80,6 +82,13 @@ async function doSync() {
         }
       });
     }
+    // upload progress photos taken while offline
+    const pending = await db.photos.where('uploaded').equals(0).toArray();
+    for (const ph of pending) {
+      const { error } = await client.storage.from(PHOTO_BUCKET).upload(`${userId}/${ph.id}.jpg`, ph.blob, { contentType: 'image/jpeg', upsert: true });
+      if (error) throw error;
+      await db.photos.update(ph.id, { uploaded: 1 });
+    }
     lastSyncedAt = new Date().toISOString();
     state = 'idle';
   } catch (e) {
@@ -115,5 +124,5 @@ export function startSyncLoop() {
 
 /** Wipe local data (used on sign-out so the next user starts clean). */
 export async function clearLocal() {
-  await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear()]);
+  await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear(), db.photos.clear()]);
 }

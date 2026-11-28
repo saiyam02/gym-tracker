@@ -14,6 +14,10 @@ A mobile-first, offline-first PWA to log workouts, track PRs and keep your strea
 - "Welcome back" mode after 10+ days off (pre-fills ~85% of last weights)
 - Offline-first: saves locally, syncs to Supabase in the background
 - JSON export / import backup
+- **History** tab: month calendar, every exercise & set, filter by exercise, search, edit or repeat any past workout
+- **Body** dashboard: calories burned per workout (MET-based), estimated muscle gained (research-based model),
+  fat lost (weight trend + tape/photo measurements), body-fat % (US Navy tape method, AI photo, or BMI+ethnicity formula),
+  weight trend chart, maintenance calories, private progress photos
 
 ## Run locally
 ```bash
@@ -24,7 +28,7 @@ Without a `.env` the app runs in **local-only mode** (no login, data only on thi
 
 ## Set up Supabase (cloud sync + Google login)
 1. Create a project at https://supabase.com
-2. **SQL Editor → New query** → paste `supabase/migrations/001_init.sql` → **Run**
+2. **SQL Editor → New query** → paste `supabase/migrations/001_init.sql` → **Run**, then do the same for `002_body.sql`
 3. **Authentication → Sign In / Providers → Google** → enable it.
    - Create OAuth credentials in Google Cloud Console (APIs & Services → Credentials → OAuth client ID → Web application).
    - Authorized redirect URI: `https://<your-project-ref>.supabase.co/auth/v1/callback`
@@ -33,6 +37,16 @@ Without a `.env` the app runs in **local-only mode** (no login, data only on thi
    - Site URL: your Vercel URL (e.g. `https://gym-tracker.vercel.app`)
    - Redirect URLs: add `http://localhost:5173` and your Vercel URL
 5. Copy `.env.example` → `.env` and fill in values from **Project Settings → API**.
+
+### Optional: AI photo body-fat estimate
+Uses Gemini vision through a Supabase Edge Function, so your API key never reaches the browser.
+```bash
+npm i -g supabase            # or: brew install supabase/tap/supabase
+supabase login
+supabase link --project-ref <your-project-ref>
+supabase secrets set GEMINI_API_KEY=<key from https://aistudio.google.com/apikey>
+supabase functions deploy estimate-bodyfat
+```
 
 ## Deploy to Vercel
 1. Push this folder to a GitHub repo.

@@ -118,9 +118,9 @@ function CreateCustom({ initialName, onCancel, onCreated }: { initialName: strin
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block">
+    <div role="group" aria-label={label} className="block">
       <div className="mb-1.5 text-sm text-muted">{label}</div>
       {children}
-    </label>
+    </div>
   );
 }
