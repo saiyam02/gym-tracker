@@ -37,12 +37,12 @@ const BUILTIN = LIBRARY.map(toExercise);
 export function useExercises() {
   const custom = useLiveQuery(() => db.custom_exercises.toArray(), []);
   return useMemo(() => {
-    const list: Exercise[] = [
+    const list: Exercise[] = ([
       ...BUILTIN,
       ...(custom ?? [])
         .filter((c) => !c.deleted)
         .map((c) => ({ id: c.id, name: c.name, muscle: c.muscle, type: c.type, equipment: c.equipment ?? '', custom: true })),
-    ].sort((a, b) => a.name.localeCompare(b.name));
+    ] as Exercise[]).sort((a, b) => Number(!!b.info?.detailed || b.custom) - Number(!!a.info?.detailed || a.custom) || a.name.localeCompare(b.name));
     const map = new Map(list.map((e) => [e.id, e]));
     // keep deleted custom exercises resolvable so old history still shows names
     for (const c of custom ?? []) {

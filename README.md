@@ -8,7 +8,7 @@ A mobile-first, offline-first PWA to log workouts, track PRs and keep your strea
 - Flexible workouts: start empty and add any exercise; reorder or remove mid-session
 - Saved routines (create, edit, duplicate, or "Save as routine" after a workout)
 - Fast logging: last-time pre-fill, +/− steppers, warm-up sets, auto rest timer with vibration
-- ~50-exercise library with a how-to page for each: steps, cues, mistakes, safety, easier variation, video
+- 876 exercises: 51 hand-written guides (cues, mistakes, safety) + 825 from the public-domain Free Exercise DB, with start/end demo photos (`npm run exercises` regenerates)
 - PRs (heaviest, est. 1RM, reps, time) with confetti 🎉
 - Weekly-goal streak, consistency heatmap, weekly comparison, badges, volume stats
 - "Welcome back" mode after 10+ days off (pre-fills ~85% of last weights)

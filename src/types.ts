@@ -1,8 +1,8 @@
 export type Unit = 'kg' | 'lb';
 export type ExerciseType = 'weight' | 'bodyweight' | 'time';
-export type Muscle = 'Chest' | 'Back' | 'Legs' | 'Shoulders' | 'Arms' | 'Core' | 'Cardio';
+export type Muscle = 'Chest' | 'Back' | 'Legs' | 'Shoulders' | 'Arms' | 'Core' | 'Cardio' | 'Stretching';
 
-export const MUSCLES: Muscle[] = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio'];
+export const MUSCLES: Muscle[] = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'Stretching'];
 
 /** Built-in library entry (static, shipped with the app). */
 export interface LibraryExercise {
@@ -18,6 +18,13 @@ export interface LibraryExercise {
   mistakes: string[];
   safety: string[];
   beginner?: string;
+  /** image paths in the Free Exercise DB (start / end position) */
+  images?: string[];
+  level?: 'beginner' | 'intermediate' | 'expert';
+  mechanic?: 'compound' | 'isolation';
+  category?: string;
+  /** true for the hand-written guides with cues, mistakes and safety tips */
+  detailed?: boolean;
 }
 
 /** Unified exercise shape used across the UI (built-in or custom). */

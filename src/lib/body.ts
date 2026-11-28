@@ -107,10 +107,11 @@ export function workoutCalories(w: WorkoutRow, kg: number, get: (id: string) => 
   for (const e of w.exercises) {
     const ex = get(e.exerciseId);
     const done = e.sets.filter(isWorking);
-    if (ex.muscle === 'Cardio') {
+    if (ex.muscle === 'Cardio' || ex.muscle === 'Stretching') {
       const m = done.reduce((a, s) => a + (s.duration ?? 0), 0) / 60;
       cardioMin += m;
-      cardioKcal += ((CARDIO_MET[ex.id] ?? 6) - 1) * kg * (m / 60);
+      const met = ex.muscle === 'Stretching' ? 2.3 : (CARDIO_MET[ex.id] ?? 6);
+      cardioKcal += (met - 1) * kg * (m / 60);
     } else {
       sets += done.length;
       if (COMPOUND.has(ex.id)) compound += done.length;

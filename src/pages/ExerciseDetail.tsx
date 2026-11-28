@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Pencil, ShieldAlert, Sprout,
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ExerciseDemo } from '../components/ExerciseDemo';
 import { Button, Card, Header, MUSCLE_EMOJI, Page, SectionTitle, Sheet, Stat } from '../components/ui';
 import { toEmbedUrl, youtubeSearchUrl } from '../data/exercises';
 import { deleteRow, saveRow } from '../lib/db';
@@ -53,6 +54,9 @@ export default function ExerciseDetail() {
     <Page>
       <Header back title={exercise.name} sub={`${MUSCLE_EMOJI[exercise.muscle]} ${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''}`} />
 
+      {/* Demo images (start / end position) */}
+      {info?.images && info.images.length > 0 && !embed && <div className="mb-3"><ExerciseDemo images={info.images} name={exercise.name} /></div>}
+
       {/* Video */}
       {embed ? (
         <div className="overflow-hidden rounded-2xl border border-line bg-black">
@@ -86,6 +90,13 @@ export default function ExerciseDetail() {
       {tab === 'how' && (
         info ? (
           <>
+            {(info.level || info.mechanic || !info.detailed) && (
+              <div className="mt-4 flex flex-wrap gap-2 text-xs">
+                {info.level && <span className="rounded-full bg-card2 px-2.5 py-1 capitalize">{info.level === 'beginner' ? '🟢' : info.level === 'intermediate' ? '🟡' : '🔴'} {info.level}</span>}
+                {info.mechanic && <span className="rounded-full bg-card2 px-2.5 py-1 capitalize">{info.mechanic}</span>}
+                {info.category && info.category !== 'strength' && <span className="rounded-full bg-card2 px-2.5 py-1 capitalize">{info.category}</span>}
+              </div>
+            )}
             <SectionTitle>Muscles worked</SectionTitle>
             <div className="flex flex-wrap gap-2">
               {info.primary.map((m) => <span key={m} className="rounded-full bg-accent px-3 py-1 text-sm font-medium text-black">{m}</span>)}
@@ -104,20 +115,36 @@ export default function ExerciseDetail() {
               </ol>
             </Card>
 
-            <SectionTitle>Form cues</SectionTitle>
-            <Card className="space-y-2">
-              {info.cues.map((c) => <div key={c} className="flex gap-2"><CheckCircle2 size={18} className="mt-0.5 shrink-0 text-accent" /> {c}</div>)}
-            </Card>
+            {info.cues.length > 0 && (
+              <>
+                <SectionTitle>Form cues</SectionTitle>
+                <Card className="space-y-2">
+                  {info.cues.map((c) => <div key={c} className="flex gap-2"><CheckCircle2 size={18} className="mt-0.5 shrink-0 text-accent" /> {c}</div>)}
+                </Card>
+              </>
+            )}
 
-            <SectionTitle>Common mistakes</SectionTitle>
-            <Card className="space-y-2">
-              {info.mistakes.map((c) => <div key={c} className="flex gap-2"><AlertTriangle size={18} className="mt-0.5 shrink-0 text-orange-400" /> {c}</div>)}
-            </Card>
+            {info.mistakes.length > 0 && (
+              <>
+                <SectionTitle>Common mistakes</SectionTitle>
+                <Card className="space-y-2">
+                  {info.mistakes.map((c) => <div key={c} className="flex gap-2"><AlertTriangle size={18} className="mt-0.5 shrink-0 text-orange-400" /> {c}</div>)}
+                </Card>
+              </>
+            )}
 
-            <SectionTitle>Safety</SectionTitle>
-            <Card className="space-y-2">
-              {info.safety.map((c) => <div key={c} className="flex gap-2"><ShieldAlert size={18} className="mt-0.5 shrink-0 text-sky-400" /> {c}</div>)}
-            </Card>
+            {info.safety.length > 0 && (
+              <>
+                <SectionTitle>Safety</SectionTitle>
+                <Card className="space-y-2">
+                  {info.safety.map((c) => <div key={c} className="flex gap-2"><ShieldAlert size={18} className="mt-0.5 shrink-0 text-sky-400" /> {c}</div>)}
+                </Card>
+              </>
+            )}
+
+            {!info.detailed && (
+              <p className="mt-4 text-xs text-muted">Instructions & images: Free Exercise DB (public domain). Watch a form video above if unsure; start light and focus on control.</p>
+            )}
 
             {info.beginner && (
               <>

@@ -1,6 +1,8 @@
 import type { Exercise, LibraryExercise } from '../types';
 import { UPPER } from './exercises-upper';
 import { LEGS_ARMS } from './exercises-lower';
+import EXTRA from './exercises-extra.json';
+import CURATED_IMAGES from './curated-images.json';
 
 const CORE_CARDIO: LibraryExercise[] = [
   // ---------------- CORE ----------------
@@ -138,7 +140,34 @@ const CORE_CARDIO: LibraryExercise[] = [
   },
 ];
 
-export const LIBRARY: LibraryExercise[] = [...UPPER, ...LEGS_ARMS, ...CORE_CARDIO];
+const CURATED: LibraryExercise[] = [...UPPER, ...LEGS_ARMS, ...CORE_CARDIO].map((e) => ({
+  ...e,
+  detailed: true,
+  images: (CURATED_IMAGES as Record<string, string[]>)[e.id] ?? [],
+}));
+
+/** 51 hand-written guides + ~825 exercises from the public-domain Free Exercise DB. */
+export const LIBRARY: LibraryExercise[] = [
+  ...CURATED,
+  ...(EXTRA as unknown as LibraryExercise[]).map((e) => ({ ...e, cues: [], mistakes: [], safety: [] })),
+];
+
+/** Exercise demo images (start/end position) served from the jsDelivr CDN. */
+export const imageUrl = (path: string) => `https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/${path}`;
+
+const ALIASES: Record<string, string> = {
+  db: 'dumbbell', bb: 'barbell', kb: 'kettlebell', ohp: 'overhead press', rdl: 'romanian deadlift', bw: 'bodyweight',
+  abs: 'core', lat: 'lats', pecs: 'chest', delts: 'shoulders', quads: 'quadriceps', hammies: 'hamstrings', tris: 'triceps', bis: 'biceps',
+};
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
+
+/** Every word of the query must appear in the name, equipment or muscles (with gym-slang aliases). */
+export function matchesQuery(e: Exercise, query: string) {
+  const words = norm(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = norm([e.name, e.equipment, e.muscle, ...(e.info?.primary ?? []), ...(e.info?.secondary ?? [])].join(' '));
+  return words.every((w) => hay.includes(w) || (ALIASES[w] != null && hay.includes(ALIASES[w])) || (w.endsWith('s') && hay.includes(w.slice(0, -1))));
+}
 
 export const LIBRARY_MAP: Record<string, LibraryExercise> = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
 
