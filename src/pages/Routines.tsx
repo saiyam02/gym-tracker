@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Copy, MoreVertical, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ExercisePicker, Field } from '../components/ExercisePicker';
+import { ExercisePicker, Field, usePickerOpen } from '../components/ExercisePicker';
 import { Stepper } from '../components/Stepper';
 import { Button, Card, Empty, Header, Page, Sheet } from '../components/ui';
 import { db, deleteRow, saveRow, uid } from '../lib/db';
@@ -76,11 +76,28 @@ export function RoutineEdit() {
   const ex = useExercises();
   const [name, setName] = useState('');
   const [items, setItems] = useState<RoutineExercise[]>([]);
-  const [picker, setPicker] = useState(false);
-  const [loaded, setLoaded] = useState(isNew);
+  const [picker, setPicker] = usePickerOpen();
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    if (isNew || !id) return;
+    const draftKey = `routine-draft:${id}`;
+    const raw = sessionStorage.getItem(draftKey);
+    if (raw) {
+      sessionStorage.removeItem(draftKey);
+      try {
+        const d = JSON.parse(raw) as { name: string; items: RoutineExercise[] };
+        setName(d.name);
+        setItems(d.items);
+        setLoaded(true);
+        return;
+      } catch {
+        /* ignore */
+      }
+    }
+    if (isNew || !id) {
+      setLoaded(true);
+      return;
+    }
     db.routines.get(id).then((r) => {
       if (r) {
         setName(r.name);
@@ -136,7 +153,12 @@ export function RoutineEdit() {
         <Plus size={20} /> Add exercises
       </Button>
 
-      <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={(ids) => setItems([...items, ...ids.map((exerciseId) => ({ exerciseId, sets: 3 }))])} />
+      <ExercisePicker
+        open={picker}
+        onClose={() => setPicker(false)}
+        onInspect={() => sessionStorage.setItem(`routine-draft:${id}`, JSON.stringify({ name, items }))}
+        onPick={(ids) => setItems([...items, ...ids.map((exerciseId) => ({ exerciseId, sets: 3 }))])}
+      />
     </Page>
   );
 }

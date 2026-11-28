@@ -1,14 +1,57 @@
-import { Check, Plus, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { TYPE_LABEL } from '../lib/exerciseFields';
-import { saveRow, uid } from '../lib/db';
-import { useExercises, useWorkouts } from '../lib/hooks';
+import { Check, ChevronRight, Plus, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { matchesQuery } from '../data/exercises';
+import { saveRow, uid } from '../lib/db';
+import { TYPE_LABEL } from '../lib/exerciseFields';
+import { useExercises, useWorkouts } from '../lib/hooks';
 import { MUSCLES, type CustomExerciseRow, type ExerciseType, type Muscle } from '../types';
-import { Button, Chip, cx, MUSCLE_EMOJI, Sheet } from './ui';
+import { ExerciseThumb } from './ExerciseThumb';
+import { Button, Chip, cx, Sheet } from './ui';
+
+const RESUME_KEY = 'gym-picker-resume';
+
+interface PickerResume {
+  pathname: string;
+  q: string;
+  muscle: Muscle | null;
+  selected: string[];
+  ts: number;
+}
+
+function readResume(pathname: string): PickerResume | null {
+  try {
+    const raw = sessionStorage.getItem(RESUME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PickerResume;
+    if (parsed.pathname === pathname && Date.now() - parsed.ts < 5 * 60_000) return parsed;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+/** Keeps the ExercisePicker open when returning (< Back) after viewing an exercise page. */
+export function usePickerOpen(): [boolean, (v: boolean) => void] {
+  const loc = useLocation();
+  const [open, setOpen] = useState(() => !!readResume(loc.pathname));
+  return [open, setOpen];
+}
 
 /** Bottom sheet to pick one or more exercises (library + custom), or create a new custom one. */
-export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (ids: string[]) => void }) {
+export function ExercisePicker({
+  open,
+  onClose,
+  onPick,
+  onInspect,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPick: (ids: string[]) => void;
+  onInspect?: () => void;
+}) {
+  const loc = useLocation();
+  const nav = useNavigate();
   const { list, get } = useExercises();
   const history = useWorkouts();
   const [q, setQ] = useState('');
@@ -16,6 +59,18 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
   const [muscle, setMuscle] = useState<Muscle | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
+
+  // Restore search & selection if returning from an exercise detail page
+  useEffect(() => {
+    if (!open) return;
+    const res = readResume(loc.pathname);
+    if (res) {
+      setQ(res.q);
+      setMuscle(res.muscle);
+      setSelected(res.selected);
+      sessionStorage.removeItem(RESUME_KEY);
+    }
+  }, [open, loc.pathname]);
 
   const filtered = useMemo(() => list.filter((e) => (!muscle || e.muscle === muscle) && matchesQuery(e, q)), [list, q, muscle]);
 
@@ -28,6 +83,7 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
   const showRecent = !q.trim() && recent.length > 0;
 
   const close = () => {
+    sessionStorage.removeItem(RESUME_KEY);
     setSelected([]);
     setQ('');
     setLimit(60);
@@ -36,19 +92,49 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
   };
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
+  const inspect = (id: string) => {
+    onInspect?.();
+    const state: PickerResume = { pathname: loc.pathname, q, muscle, selected, ts: Date.now() };
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify(state));
+    nav(`/exercises/${id}`);
+  };
+
   const row = (e: (typeof list)[number], key: string) => {
     const on = selected.includes(e.id);
     return (
-      <button key={key} onClick={() => toggle(e.id)} className="flex w-full items-center gap-3 px-2 py-3 text-left active:bg-card2">
-        <span className="text-xl">{MUSCLE_EMOJI[e.muscle]}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{e.name}</span>
-          <span className="block truncate text-xs text-muted">{e.muscle} · {e.equipment || (e.custom ? 'Custom' : '')}{e.info?.detailed ? ' · ⭐ Guide' : ''}</span>
-        </span>
-        <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border', on ? 'border-accent bg-accent text-black' : 'border-line')}>
-          {on && <Check size={16} strokeWidth={3} />}
-        </span>
-      </button>
+      <div key={key} className={cx('flex items-center transition-colors', on && 'bg-accent/[0.07]')}>
+        <button
+          type="button"
+          onClick={() => toggle(e.id)}
+          className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-1 pr-2 text-left active:bg-card2"
+        >
+          <span
+            aria-hidden="true"
+            className={cx(
+              'flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md border-2 transition',
+              on ? 'border-accent bg-accent text-black' : 'border-zinc-400 bg-card2/80',
+            )}
+          >
+            {on && <Check size={15} strokeWidth={3.2} />}
+          </span>
+          <ExerciseThumb images={e.info?.images} name={e.name} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{e.name}</span>
+            <span className="block truncate text-xs text-muted">
+              {e.muscle} · {e.equipment || (e.custom ? 'Custom' : '')}{e.info?.detailed ? ' · ⭐ Guide' : ''}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => inspect(e.id)}
+          aria-label={`How to do ${e.name}`}
+          title="How to do this exercise"
+          className="ml-0.5 flex h-11 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 active:bg-card2 active:text-white"
+        >
+          <ChevronRight size={20} />
+        </button>
+      </div>
     );
   };
 
@@ -80,11 +166,11 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
           <button onClick={() => setCreating(true)} className="mb-1 flex w-full items-center gap-3 rounded-xl px-2 py-3 text-accent active:bg-card2">
             <Plus size={20} /> Create custom exercise{q && ` "${q}"`}
           </button>
-          {showRecent && <div className="px-2 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">Recently used</div>}
+          {showRecent && <div className="px-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">Recently used</div>}
           <div className="divide-y divide-line">
             {(showRecent ? recent : []).map((e) => row(e, `r-${e.id}`))}
           </div>
-          <div className="px-2 pt-3 text-xs font-semibold uppercase tracking-wider text-muted">
+          <div className="px-1 pt-3 text-xs font-semibold uppercase tracking-wider text-muted">
             {q.trim() ? `${filtered.length} result${filtered.length === 1 ? '' : 's'}` : `All exercises (${filtered.length})`}
           </div>
           <div className="divide-y divide-line">
@@ -96,7 +182,7 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
             </button>
           )}
           {selected.length > 0 && (
-            <div className="sticky bottom-0 -mx-4 bg-card px-4 pt-3">
+            <div className="sticky bottom-0 -mx-4 -mb-6 border-t border-line bg-card px-4 pb-5 pt-3">
               <Button className="w-full" size="lg" onClick={() => { onPick(selected); close(); }}>
                 Add {selected.length} exercise{selected.length > 1 ? 's' : ''}
               </Button>

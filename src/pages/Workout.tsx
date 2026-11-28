@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Check, Info, Lightbulb, MoreVertical, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ExercisePicker } from '../components/ExercisePicker';
+import { ExercisePicker, usePickerOpen } from '../components/ExercisePicker';
 import { Stepper } from '../components/Stepper';
 import { Button, Card, cx, Empty, Page, Sheet } from '../components/ui';
 import { setActive } from '../lib/db';
@@ -39,7 +39,7 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
     [allHistory, w.id, w.editing_finished_at, w.started_at],
   );
   const ex = useExercises();
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = usePickerOpen();
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [elapsed, setElapsed] = useState(0);

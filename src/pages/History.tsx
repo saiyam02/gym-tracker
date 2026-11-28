@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, Filter, Flame, Search, Trophy, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExercisePicker } from '../components/ExercisePicker';
-import { Card, Empty, Header, MUSCLE_EMOJI, Page, cx } from '../components/ui';
+import { ExercisePicker, usePickerOpen } from '../components/ExercisePicker';
+import { Card, Empty, Header, Page, cx } from '../components/ui';
 import { dayKey, fmtDuration, fmtSet, fmtVolume, isWorking, workoutSetCount, workoutVolume } from '../lib/stats';
 import { useStats } from '../lib/useStats';
 import type { WorkoutRow } from '../types';
@@ -15,7 +15,7 @@ export default function History() {
   const [day, setDay] = useState<string | null>(null);
   const [exerciseId, setExerciseId] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = usePickerOpen();
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -135,7 +135,7 @@ export default function History() {
               {kcal && kcal.mid > 0 && <> · <Flame size={11} className="-mt-0.5 inline text-orange-400" /> ~{Math.round(kcal.mid)} kcal</>}
             </div>
             <div className="mt-1 flex flex-wrap gap-1">
-              {muscles.map((m) => <span key={m} className="rounded-full bg-card2 px-2 py-0.5 text-[11px] text-muted">{MUSCLE_EMOJI[m]} {m}</span>)}
+              {muscles.map((m) => <span key={m} className="rounded-full bg-card2 px-2 py-0.5 text-[11px] text-muted">{m}</span>)}
             </div>
           </div>
           <ChevronRight size={18} className="mt-1 text-muted" />

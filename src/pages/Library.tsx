@@ -1,7 +1,8 @@
 import { ChevronRight, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, Chip, Header, MUSCLE_EMOJI, Page } from '../components/ui';
+import { ExerciseThumb } from '../components/ExerciseThumb';
+import { Card, Chip, Header, Page } from '../components/ui';
 import { matchesQuery } from '../data/exercises';
 import { useExercises, useSettings, useWorkouts } from '../lib/hooks';
 import { fmtSession, lastSession } from '../lib/stats';
@@ -35,7 +36,7 @@ export default function Library() {
       </div>
       <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
         <Chip active={!muscle} onClick={() => { setMuscle(null); reset(); }}>All</Chip>
-        {MUSCLES.map((m) => <Chip key={m} active={muscle === m} onClick={() => { setMuscle(muscle === m ? null : m); reset(); }}>{MUSCLE_EMOJI[m]} {m}</Chip>)}
+        {MUSCLES.map((m) => <Chip key={m} active={muscle === m} onClick={() => { setMuscle(muscle === m ? null : m); reset(); }}>{m}</Chip>)}
       </div>
       <div className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4">
         {EQUIPMENT.map((eq) => <Chip key={eq} active={equipment === eq} onClick={() => { setEquipment(equipment === eq ? null : eq); reset(); }}>{eq}</Chip>)}
@@ -45,15 +46,15 @@ export default function Library() {
         {filtered.slice(0, limit).map((e) => {
           const last = lastSession(history, e.id);
           return (
-            <button key={e.id} onClick={() => nav(`/exercises/${e.id}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-card2">
-              <span className="text-xl">{MUSCLE_EMOJI[e.muscle]}</span>
+            <button key={e.id} onClick={() => nav(`/exercises/${e.id}`)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-card2">
+              <ExerciseThumb images={e.info?.images} name={e.name} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{e.info?.detailed && '⭐ '}{e.name}</span>
                 <span className="block truncate text-xs text-muted">
                   {last ? <span className="text-accent">Last: {fmtSession(last, unit, e.type)}</span> : `${e.muscle} · ${e.equipment}${e.custom ? ' · Custom' : ''}`}
                 </span>
               </span>
-              <ChevronRight size={18} className="text-muted" />
+              <ChevronRight size={18} className="shrink-0 text-muted" />
             </button>
           );
         })}

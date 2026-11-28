@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ExerciseDemo } from '../components/ExerciseDemo';
-import { Button, Card, Header, MUSCLE_EMOJI, Page, SectionTitle, Sheet, Stat } from '../components/ui';
+import { Button, Card, Header, Page, SectionTitle, Sheet, Stat } from '../components/ui';
 import { toEmbedUrl, youtubeSearchUrl } from '../data/exercises';
 import { deleteRow, saveRow } from '../lib/db';
 import { TYPE_LABEL, fmtDistKm, fmtDistM, fmtHeight, fmtSpeed } from '../lib/exerciseFields';
@@ -81,7 +81,7 @@ export default function ExerciseDetail() {
 
   return (
     <Page>
-      <Header back title={exercise.name} sub={`${MUSCLE_EMOJI[exercise.muscle]} ${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''} · ${TYPE_LABEL[t]}`} />
+      <Header back title={exercise.name} sub={`${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''} · ${TYPE_LABEL[t]}`} />
 
       {/* Demo images (start / end position) */}
       {info?.images && info.images.length > 0 && !embed && <div className="mb-3"><ExerciseDemo images={info.images} name={exercise.name} /></div>}

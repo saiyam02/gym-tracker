@@ -121,6 +121,3 @@ export function Chip({ active, children, onClick }: { active?: boolean; children
   );
 }
 
-export const MUSCLE_EMOJI: Record<string, string> = {
-  Chest: '🫁', Back: '🔙', Legs: '🦵', Shoulders: '🤷', Arms: '💪', Core: '🎯', Cardio: '❤️', Stretching: '🧘',
-};
