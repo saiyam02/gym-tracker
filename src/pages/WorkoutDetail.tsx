@@ -5,7 +5,7 @@ import { Field } from '../components/ExercisePicker';
 import { Button, Card, Header, Page, SectionTitle, Sheet, Stat } from '../components/ui';
 import { celebrate } from '../lib/celebrate';
 import { deleteRow } from '../lib/db';
-import { fmtDuration, fmtSet, fmtVolume, fmtW, PR_LABEL, volumeComparison, workoutSetCount, workoutVolume, type PR } from '../lib/stats';
+import { fmtDuration, fmtPR, fmtSet, fmtVolume, PR_LABEL, volumeComparison, workoutSetCount, workoutVolume, type PR } from '../lib/stats';
 import { useStats } from '../lib/useStats';
 import { useActive } from '../lib/hooks';
 import { editWorkout, saveAsRoutine, startWorkout } from '../lib/workout';
@@ -88,7 +88,7 @@ export default function WorkoutDetail() {
                   <div className="text-xs text-muted">{PR_LABEL[p.kind]}</div>
                 </div>
                 <div className="font-semibold">
-                  {p.kind === 'weight' || p.kind === 'e1rm' ? fmtW(p.value, settings.unit) : p.kind === 'duration' ? fmtDuration(p.value) : `${p.value} reps`}
+                  {fmtPR(p.kind, p.value, settings.unit, ex.get(p.exerciseId).type)}
                 </div>
               </div>
             ))}

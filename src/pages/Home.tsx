@@ -4,7 +4,7 @@ import { Heatmap } from '../components/Heatmap';
 import { Button, Card, Page, SectionTitle } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useActive, useRoutines } from '../lib/hooks';
-import { daysSince, fmtVolume, fmtW, PR_LABEL, weekStart, weekStats, fmtDuration } from '../lib/stats';
+import { daysSince, fmtDuration, fmtPR, fmtVolume, PR_LABEL, weekStart, weekStats } from '../lib/stats';
 import { useStats } from '../lib/useStats';
 import { profileComplete } from '../lib/body';
 import { round, toDisplay } from '../lib/stats';
@@ -142,7 +142,7 @@ export default function Home() {
                   <div className="truncate font-medium">{ex.get(p.exerciseId).name}</div>
                   <div className="text-xs text-muted">{PR_LABEL[p.kind]} · {new Date(p.date).toLocaleDateString()}</div>
                 </div>
-                <div className="font-semibold">{p.kind === 'weight' || p.kind === 'e1rm' ? fmtW(p.value, settings.unit) : p.kind === 'duration' ? fmtDuration(p.value) : `${p.value} reps`}</div>
+                <div className="font-semibold">{fmtPR(p.kind, p.value, settings.unit, ex.get(p.exerciseId).type)}</div>
               </button>
             ))}
           </Card>

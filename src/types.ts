@@ -1,5 +1,19 @@
 export type Unit = 'kg' | 'lb';
-export type ExerciseType = 'weight' | 'bodyweight' | 'time';
+export type ExerciseType =
+  | 'weight'          // Weight (kg/lb) × Reps
+  | 'bodyweight'      // Bodyweight (+optional kg/lb) × Reps
+  | 'assisted'        // Assisted (-kg/lb) × Reps
+  | 'band_reps'       // Band (+optional kg/lb) × Reps
+  | 'time'            // Time (sec)
+  | 'weight_time'     // Weight (kg/lb) × Time (sec)
+  | 'weight_distance' // Weight (kg/lb) × Distance (m/yd) × Time (sec)
+  | 'jump_height'     // Height (cm/in) × Reps
+  | 'treadmill'       // Time (min) × Speed (km/h or mph) × Incline (%)
+  | 'cardio_machine'  // Time (min) × Level × Distance (km/mi)
+  | 'stairs'          // Time (min) × Level × Floors
+  | 'rowing'          // Time (min) × Distance (m) × Damper (1-10)
+  | 'jump_rope'       // Time (sec) × Jumps
+  | 'cardio_distance'; // Time (min) × Distance (km/mi) × Speed (km/h or mph)
 export type Muscle = 'Chest' | 'Back' | 'Legs' | 'Shoulders' | 'Arms' | 'Core' | 'Cardio' | 'Stretching';
 
 export const MUSCLES: Muscle[] = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'Stretching'];
@@ -101,8 +115,13 @@ export interface RoutineRow extends SyncFields {
 
 export interface WorkoutSet {
   weight: number | null; // always stored in kg
-  reps: number | null;
-  duration: number | null; // seconds
+  reps: number | null; // reps, jumps, or floors
+  duration: number | null; // always stored in seconds
+  distance?: number | null; // always stored in meters
+  speed?: number | null; // always stored in km/h
+  incline?: number | null; // % grade
+  resistance?: number | null; // machine level or damper (1-20)
+  height?: number | null; // always stored in cm
   warmup: boolean;
   done: boolean;
 }

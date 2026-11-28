@@ -102,7 +102,7 @@ const CORE_CARDIO: LibraryExercise[] = [
   },
   // ---------------- CARDIO ----------------
   {
-    id: 'treadmill', name: 'Treadmill (Run/Walk)', muscle: 'Cardio', type: 'time', equipment: 'Treadmill',
+    id: 'treadmill', name: 'Treadmill (Run/Walk)', muscle: 'Cardio', type: 'treadmill', equipment: 'Treadmill',
     primary: ['Heart & lungs', 'Legs'], secondary: [],
     steps: ['Start walking at a slow pace to warm up for 3–5 min.', 'Increase speed or incline to your target effort.', 'Cool down by walking slowly for 3–5 min.'],
     cues: ['Stand tall', 'Don\'t hold the rails', 'Steady breathing'],
@@ -111,7 +111,7 @@ const CORE_CARDIO: LibraryExercise[] = [
     beginner: 'Incline walking (e.g. 10% incline, 5 km/h)',
   },
   {
-    id: 'cycling', name: 'Stationary Bike', muscle: 'Cardio', type: 'time', equipment: 'Exercise bike',
+    id: 'cycling', name: 'Stationary Bike', muscle: 'Cardio', type: 'cardio_machine', equipment: 'Exercise bike',
     primary: ['Heart & lungs', 'Quads'], secondary: ['Glutes', 'Calves'],
     steps: ['Adjust seat so your knee is slightly bent at the bottom of the pedal stroke.', 'Warm up with easy pedalling.', 'Increase resistance to your target effort.', 'Cool down easy.'],
     cues: ['Smooth circles', 'Relaxed shoulders', 'Steady cadence'],
@@ -119,7 +119,7 @@ const CORE_CARDIO: LibraryExercise[] = [
     safety: ['Very joint-friendly cardio option.'],
   },
   {
-    id: 'rowing', name: 'Rowing Machine', muscle: 'Cardio', type: 'time', equipment: 'Rowing machine',
+    id: 'rowing', name: 'Rowing Machine', muscle: 'Cardio', type: 'rowing', equipment: 'Rowing machine',
     primary: ['Heart & lungs', 'Back', 'Legs'], secondary: ['Arms', 'Core'],
     steps: [
       'Strap in, grab the handle, shins vertical (the "catch").',
@@ -131,7 +131,7 @@ const CORE_CARDIO: LibraryExercise[] = [
     safety: ['Keep a neutral spine through each stroke.'],
   },
   {
-    id: 'jump-rope', name: 'Jump Rope', muscle: 'Cardio', type: 'time', equipment: 'Skipping rope',
+    id: 'jump-rope', name: 'Jump Rope', muscle: 'Cardio', type: 'jump_rope', equipment: 'Skipping rope',
     primary: ['Heart & lungs', 'Calves'], secondary: ['Shoulders'],
     steps: ['Hold handles at hip height, elbows close.', 'Turn the rope with your wrists.', 'Jump just high enough to clear the rope, landing softly on the balls of your feet.'],
     cues: ['Small jumps', 'Wrists, not arms', 'Land softly'],

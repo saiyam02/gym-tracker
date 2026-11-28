@@ -6,20 +6,31 @@ import { daysSince, detectPRs, lastSession, roundTo, type PR } from './stats';
 export const WELCOME_BACK_DAYS = 10;
 export const WELCOME_BACK_FACTOR = 0.85;
 
-export const emptySet = (): WorkoutSet => ({ weight: null, reps: null, duration: null, warmup: false, done: false });
+export const emptySet = (): WorkoutSet => ({
+  weight: null, reps: null, duration: null, distance: null, speed: null, incline: null, resistance: null, height: null,
+  warmup: false, done: false,
+});
+
+const SINGLE_SET_TYPES = new Set<Exercise['type']>(['treadmill', 'cardio_machine', 'stairs', 'rowing', 'cardio_distance']);
 
 /** Pre-fill sets from the last time you did this exercise (scaled down after a long break). */
-export function prefillSets(exerciseId: string, count: number | null, history: WorkoutRow[]): WorkoutSet[] {
+export function prefillSets(exerciseId: string, count: number | null, history: WorkoutRow[], type?: Exercise['type']): WorkoutSet[] {
   const last = lastSession(history, exerciseId);
   const longBreak = history.length > 0 && daysSince(history[0].started_at) >= WELCOME_BACK_DAYS;
-  if (!last) return Array.from({ length: count ?? 3 }, emptySet);
+  const defaultCount = type && SINGLE_SET_TYPES.has(type) ? 1 : 3;
+  if (!last) return Array.from({ length: count ?? defaultCount }, emptySet);
   const working = last.sets.filter((s) => !s.warmup);
   const src = working.length ? working : last.sets;
   const n = count ?? src.length;
   return Array.from({ length: n }, (_, i) => {
     const s = src[Math.min(i, src.length - 1)];
-    const weight = s.weight != null && longBreak ? roundTo(s.weight * WELCOME_BACK_FACTOR, 1.25) : s.weight;
-    return { weight, reps: s.reps, duration: s.duration, warmup: false, done: false };
+    const weight = s.weight != null && longBreak && type !== 'assisted' ? roundTo(s.weight * WELCOME_BACK_FACTOR, 1.25) : s.weight;
+    return {
+      weight, reps: s.reps, duration: s.duration,
+      distance: s.distance ?? null, speed: s.speed ?? null, incline: s.incline ?? null,
+      resistance: s.resistance ?? null, height: s.height ?? null,
+      warmup: false, done: false,
+    };
   });
 }
 

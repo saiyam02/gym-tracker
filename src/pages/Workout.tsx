@@ -7,7 +7,8 @@ import { Button, Card, cx, Empty, Page, Sheet } from '../components/ui';
 import { setActive } from '../lib/db';
 import { useActive, useExercises, useSettings, useWorkouts } from '../lib/hooks';
 import { restTimer } from '../lib/restTimer';
-import { fmtClock, fmtSession, lastSession, overloadHint, toDisplay, toKg, weightStep } from '../lib/stats';
+import { fieldsForType } from '../lib/exerciseFields';
+import { fmtClock, fmtSession, lastSession, overloadHint } from '../lib/stats';
 import { discardWorkout, emptySet, finishWorkout, prefillSets } from '../lib/workout';
 import type { ActiveWorkout, Exercise, WorkoutRow, WorkoutSet } from '../types';
 
@@ -58,7 +59,7 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
     update({ ...w, exercises: w.exercises.map((e, j) => (j === i ? { ...e, sets: fn(e.sets) } : e)) });
 
   const addExercises = (ids: string[]) =>
-    update({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: prefillSets(id, null, history) }))] });
+    update({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: prefillSets(id, null, history, ex.get(id).type) }))] });
 
   const move = (i: number, d: -1 | 1) => {
     const arr = [...w.exercises];
@@ -173,6 +174,12 @@ function ExerciseCard({
   const prev = lastSession(history, exercise.id);
   const hint = overloadHint(prev, unit, exercise.type);
   const t = exercise.type;
+  const fields = fieldsForType(t);
+  const compact = fields.length >= 3;
+  const gridCols =
+    fields.length === 1 ? 'grid-cols-[28px_1fr_40px]'
+    : fields.length === 3 ? 'grid-cols-[24px_1fr_1fr_1fr_36px] gap-1.5'
+    : 'grid-cols-[28px_1fr_1fr_40px] gap-2';
   const allDone = sets.length > 0 && sets.every((s) => s.done);
   const navigate = useNavigate();
 
@@ -181,18 +188,34 @@ function ExerciseCard({
   const toggleDone = (i: number) => {
     const s = sets[i];
     const nowDone = !s.done;
-    // if nothing entered, fall back to placeholder values from last time
     const patch: Partial<WorkoutSet> = { done: nowDone };
-    if (nowDone && t !== 'time' && s.reps == null) patch.reps = prev?.sets[i]?.reps ?? prev?.sets[0]?.reps ?? null;
-    if (nowDone && t === 'time' && s.duration == null) patch.duration = prev?.sets[i]?.duration ?? null;
-    if (nowDone && t !== 'time' && (patch.reps ?? s.reps) == null) return; // need reps to complete
-    if (nowDone && t === 'time' && (patch.duration ?? s.duration) == null) return;
+    if (nowDone) {
+      const prevWorking = prev?.sets.filter((x) => !x.warmup) ?? [];
+      const fallbackSet = prevWorking[i] ?? prevWorking[0];
+      for (const f of fields) {
+        const curVal = f.toDisplay(s, unit);
+        if (curVal == null) {
+          const ph = f.placeholder(fallbackSet, unit);
+          if (ph !== '–' && !isNaN(Number(ph))) Object.assign(patch, f.fromDisplay(Number(ph), unit));
+        }
+      }
+      const merged = { ...s, ...patch };
+      // ensure at least required fields (or any field) have a value before marking done
+      const reqs = fields.filter((f) => f.required);
+      const ok = reqs.length ? reqs.every((f) => f.toDisplay(merged, unit) != null) : fields.some((f) => f.toDisplay(merged, unit) != null);
+      if (!ok) return;
+    }
     setField(i, patch);
     if (nowDone) {
       navigator.vibrate?.(30);
-      restTimer.start(restSeconds);
+      if (exercise.muscle !== 'Cardio' && exercise.muscle !== 'Stretching') restTimer.start(restSeconds);
     }
   };
+
+  const firstTimeHint =
+    exercise.muscle === 'Cardio' ? 'First time — log your pace, settings and time'
+    : exercise.muscle === 'Stretching' ? 'First time — breathe steadily and hold without bouncing'
+    : 'First time — find a weight you can do with good form';
 
   return (
     <Card className={cx('p-3', allDone && 'border-accent/40')}>
@@ -202,7 +225,7 @@ function ExerciseCard({
             <span className="truncate">{exercise.name}</span>
             <Info size={15} className="shrink-0 opacity-70" />
           </div>
-          <div className="truncate text-xs text-muted">{prev ? `Last: ${fmtSession(prev, unit, t)}` : 'First time — find a weight you can do with good form'}</div>
+          <div className="truncate text-xs text-muted">{prev ? `Last: ${fmtSession(prev, unit, t)}` : firstTimeHint}</div>
         </Link>
         <button onClick={() => setMenu(true)} className="-mr-1 rounded-full p-1.5 text-muted active:bg-card2" aria-label="Exercise options">
           <MoreVertical size={20} />
@@ -215,16 +238,11 @@ function ExerciseCard({
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-[28px_1fr_1fr_40px] items-center gap-2 px-0.5 text-[11px] uppercase tracking-wide text-muted">
+      <div className={cx('mt-3 grid items-center gap-2 px-0.5 text-[11px] uppercase tracking-wide text-muted', gridCols)}>
         <div className="text-center">Set</div>
-        {t === 'time' ? (
-          <div className="col-span-2 text-center">Time (sec)</div>
-        ) : (
-          <>
-            <div className="text-center">{t === 'bodyweight' ? `+${unit}` : unit}</div>
-            <div className="text-center">Reps</div>
-          </>
-        )}
+        {fields.map((f) => (
+          <div key={f.key} className="truncate text-center">{f.label(unit)}</div>
+        ))}
         <div />
       </div>
 
@@ -233,7 +251,7 @@ function ExerciseCard({
           const prevSet = prev?.sets.filter((x) => !x.warmup)[i];
           const workingIdx = sets.slice(0, i + 1).filter((x) => !x.warmup).length;
           return (
-            <div key={i} className={cx('grid grid-cols-[28px_1fr_1fr_40px] items-center gap-2 rounded-xl', s.done && 'bg-accent-dim')}>
+            <div key={i} className={cx('grid items-center gap-2 rounded-xl', gridCols, s.done && 'bg-accent-dim')}>
               <button
                 onClick={() => setField(i, { warmup: !s.warmup })}
                 className={cx('h-10 text-center text-sm font-bold', s.warmup ? 'text-yellow-400' : 'text-muted')}
@@ -241,27 +259,23 @@ function ExerciseCard({
               >
                 {s.warmup ? 'W' : workingIdx}
               </button>
-              {t === 'time' ? (
-                <div className="col-span-2">
-                  <Stepper value={s.duration} onChange={(v) => setField(i, { duration: v })} step={15} decimals={false} placeholder={prevSet?.duration?.toString() ?? '60'} />
-                </div>
-              ) : (
-                <>
-                  <Stepper
-                    value={toDisplay(s.weight, unit)}
-                    onChange={(v) => setField(i, { weight: toKg(v, unit) })}
-                    step={weightStep(unit)}
-                    placeholder={prevSet?.weight != null ? String(toDisplay(prevSet.weight, unit)) : t === 'bodyweight' ? '0' : '–'}
-                  />
-                  <Stepper value={s.reps} onChange={(v) => setField(i, { reps: v == null ? null : Math.round(v) })} step={1} decimals={false} placeholder={prevSet?.reps?.toString() ?? '–'} />
-                </>
-              )}
+              {fields.map((f) => (
+                <Stepper
+                  key={f.key}
+                  value={f.toDisplay(s, unit)}
+                  onChange={(v) => setField(i, f.fromDisplay(v, unit))}
+                  step={f.step(unit)}
+                  decimals={f.decimals}
+                  placeholder={f.placeholder(prevSet, unit)}
+                  compact={compact}
+                />
+              ))}
               <button
                 onClick={() => toggleDone(i)}
-                className={cx('flex h-10 w-10 items-center justify-center rounded-xl transition', s.done ? 'bg-accent text-black' : 'bg-card2 text-muted')}
+                className={cx('flex h-10 items-center justify-center rounded-xl transition', compact ? 'w-9' : 'w-10', s.done ? 'bg-accent text-black' : 'bg-card2 text-muted')}
                 aria-label={s.done ? 'Mark set not done' : 'Complete set'}
               >
-                <Check size={20} strokeWidth={3} />
+                <Check size={compact ? 18 : 20} strokeWidth={3} />
               </button>
             </div>
           );

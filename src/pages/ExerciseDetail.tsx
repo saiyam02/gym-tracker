@@ -6,8 +6,9 @@ import { ExerciseDemo } from '../components/ExerciseDemo';
 import { Button, Card, Header, MUSCLE_EMOJI, Page, SectionTitle, Sheet, Stat } from '../components/ui';
 import { toEmbedUrl, youtubeSearchUrl } from '../data/exercises';
 import { deleteRow, saveRow } from '../lib/db';
+import { TYPE_LABEL, fmtDistKm, fmtDistM, fmtHeight, fmtSpeed } from '../lib/exerciseFields';
 import { useExercises, usePref, useSettings, useWorkouts } from '../lib/hooks';
-import { bestsFor, e1rm, exerciseHistory, fmtDuration, fmtSession, fmtW, isWorking, toDisplay } from '../lib/stats';
+import { bestsFor, e1rm, exerciseHistory, fmtDuration, fmtSession, fmtW, isWorking, round, toDisplay } from '../lib/stats';
 import type { ExercisePrefRow } from '../types';
 
 export default function ExerciseDetail() {
@@ -27,20 +28,48 @@ export default function ExerciseDetail() {
   const bests = useMemo(() => bestsFor(history, id), [history, id]);
   const t = exercise.type;
 
+  const chartMeta = useMemo(() => {
+    if (t === 'weight') return { title: `Strength progress (${unit})`, name: 'Est. 1RM', hasTop: true };
+    if (t === 'weight_time' || t === 'weight_distance') return { title: `Heaviest load (${unit})`, name: 'Weight', hasTop: false };
+    if (t === 'bodyweight' || t === 'band_reps' || t === 'assisted') return { title: 'Best set reps', name: 'Reps', hasTop: false };
+    if (t === 'jump_height') return { title: `Jump height (${unit === 'kg' ? 'cm' : 'in'})`, name: 'Height', hasTop: false };
+    if (t === 'treadmill') return { title: `Top speed (${unit === 'kg' ? 'km/h' : 'mph'})`, name: 'Speed', hasTop: false };
+    if (t === 'rowing') return { title: 'Distance rowed (m)', name: 'Distance', hasTop: false };
+    if (t === 'cardio_distance') return { title: `Distance (${unit === 'kg' ? 'km' : 'mi'})`, name: 'Distance', hasTop: false };
+    if (t === 'cardio_machine' || t === 'stairs') return { title: 'Duration (min)', name: 'Minutes', hasTop: false };
+    return { title: 'Best time (sec)', name: 'Seconds', hasTop: false };
+  }, [t, unit]);
+
   const chartData = useMemo(
     () =>
       [...sessions].reverse().map((s, i) => {
         const w = s.sets.filter(isWorking);
-        const v =
-          t === 'weight' ? Math.max(0, ...w.map((x) => (x.weight && x.reps ? e1rm(x.weight, x.reps) : 0)))
-          : t === 'bodyweight' ? Math.max(0, ...w.map((x) => x.reps ?? 0))
-          : Math.max(0, ...w.map((x) => x.duration ?? 0));
-        const top = t === 'weight' ? Math.max(0, ...w.map((x) => x.weight ?? 0)) : null;
+        let value = 0;
+        if (t === 'weight') value = toDisplay(Math.max(0, ...w.map((x) => (x.weight && x.reps ? e1rm(x.weight, x.reps) : 0))), unit) ?? 0;
+        else if (t === 'weight_time' || t === 'weight_distance') value = toDisplay(Math.max(0, ...w.map((x) => x.weight ?? 0)), unit) ?? 0;
+        else if (t === 'bodyweight' || t === 'band_reps' || t === 'assisted') value = Math.max(0, ...w.map((x) => x.reps ?? 0));
+        else if (t === 'jump_height') {
+          const cm = Math.max(0, ...w.map((x) => x.height ?? 0));
+          value = unit === 'kg' ? Math.round(cm) : Math.round(cm * 0.393701);
+        } else if (t === 'treadmill') {
+          const kmh = Math.max(0, ...w.map((x) => x.speed ?? 0));
+          value = round(unit === 'kg' ? kmh : kmh * 0.621371, 1);
+        } else if (t === 'rowing') {
+          value = Math.round(Math.max(0, ...w.map((x) => x.distance ?? 0)));
+        } else if (t === 'cardio_distance') {
+          const km = Math.max(0, ...w.map((x) => (x.distance ?? 0) / 1000));
+          value = round(unit === 'kg' ? km : km * 0.621371, 2);
+        } else if (t === 'cardio_machine' || t === 'stairs') {
+          value = round(Math.max(0, ...w.map((x) => (x.duration ?? 0) / 60)), 1);
+        } else {
+          value = Math.max(0, ...w.map((x) => x.duration ?? 0));
+        }
+        const top = t === 'weight' ? toDisplay(Math.max(0, ...w.map((x) => x.weight ?? 0)), unit) : null;
         return {
           i,
           date: new Date(s.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
-          value: t === 'weight' ? toDisplay(v, unit) : v,
-          top: top != null ? toDisplay(top, unit) : null,
+          value,
+          top,
         };
       }),
     [sessions, t, unit],
@@ -52,7 +81,7 @@ export default function ExerciseDetail() {
 
   return (
     <Page>
-      <Header back title={exercise.name} sub={`${MUSCLE_EMOJI[exercise.muscle]} ${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''}`} />
+      <Header back title={exercise.name} sub={`${MUSCLE_EMOJI[exercise.muscle]} ${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''} · ${TYPE_LABEL[t]}`} />
 
       {/* Demo images (start / end position) */}
       {info?.images && info.images.length > 0 && !embed && <div className="mb-3"><ExerciseDemo images={info.images} name={exercise.name} /></div>}
@@ -173,15 +202,53 @@ export default function ExerciseDetail() {
                   <Stat label="💥 Best est. 1RM" value={fmtW(bests.e1rm, unit)} sub={bests.dates.e1rm && new Date(bests.dates.e1rm).toLocaleDateString()} />
                 </>
               )}
-              {t === 'bodyweight' && <Stat label="🏆 Most reps" value={bests.reps} sub={bests.dates.reps && new Date(bests.dates.reps).toLocaleDateString()} />}
+              {(t === 'bodyweight' || t === 'band_reps' || t === 'assisted') && (
+                <Stat label="🏆 Most reps" value={bests.reps} sub={bests.dates.reps && new Date(bests.dates.reps).toLocaleDateString()} />
+              )}
               {t === 'time' && <Stat label="🏆 Longest" value={fmtDuration(bests.duration)} sub={bests.dates.duration && new Date(bests.dates.duration).toLocaleDateString()} />}
+              {t === 'weight_time' && (
+                <>
+                  <Stat label="🏆 Heaviest" value={fmtW(bests.weight, unit)} sub={bests.dates.weight && new Date(bests.dates.weight).toLocaleDateString()} />
+                  <Stat label="⏱ Longest hold" value={fmtDuration(bests.duration)} sub={bests.dates.duration && new Date(bests.dates.duration).toLocaleDateString()} />
+                </>
+              )}
+              {t === 'weight_distance' && (
+                <>
+                  <Stat label="🏆 Heaviest" value={fmtW(bests.weight, unit)} sub={bests.dates.weight && new Date(bests.dates.weight).toLocaleDateString()} />
+                  <Stat label="📏 Farthest" value={fmtDistM(bests.distance, unit)} sub={bests.dates.distance && new Date(bests.dates.distance).toLocaleDateString()} />
+                </>
+              )}
+              {t === 'jump_height' && (
+                <>
+                  <Stat label="🏆 Highest box" value={fmtHeight(bests.height, unit)} sub={bests.dates.height && new Date(bests.dates.height).toLocaleDateString()} />
+                  <Stat label="💥 Most reps" value={bests.reps} sub={bests.dates.reps && new Date(bests.dates.reps).toLocaleDateString()} />
+                </>
+              )}
+              {t === 'treadmill' && (
+                <>
+                  <Stat label="⚡ Fastest speed" value={bests.speed ? fmtSpeed(bests.speed, unit) : '–'} sub={bests.dates.speed && new Date(bests.dates.speed).toLocaleDateString()} />
+                  <Stat label="⏱ Longest run" value={fmtDuration(bests.duration)} sub={bests.dates.duration && new Date(bests.dates.duration).toLocaleDateString()} />
+                </>
+              )}
+              {(t === 'cardio_machine' || t === 'rowing' || t === 'cardio_distance') && (
+                <>
+                  <Stat label="📏 Farthest" value={bests.distance ? (t === 'rowing' ? `${Math.round(bests.distance)} m` : fmtDistKm(bests.distance, unit)) : '–'} sub={bests.dates.distance && new Date(bests.dates.distance).toLocaleDateString()} />
+                  <Stat label="⏱ Longest" value={fmtDuration(bests.duration)} sub={bests.dates.duration && new Date(bests.dates.duration).toLocaleDateString()} />
+                </>
+              )}
+              {(t === 'stairs' || t === 'jump_rope') && (
+                <>
+                  <Stat label={t === 'stairs' ? '🏢 Most floors' : '⚡ Most jumps'} value={bests.reps || '–'} sub={bests.dates.reps && new Date(bests.dates.reps).toLocaleDateString()} />
+                  <Stat label="⏱ Longest" value={fmtDuration(bests.duration)} sub={bests.dates.duration && new Date(bests.dates.duration).toLocaleDateString()} />
+                </>
+              )}
               <Stat label="Sessions" value={sessions.length} />
               <Stat label="Last time" value={<span className="text-base">{fmtSession(sessions[0], unit, t)}</span>} sub={new Date(sessions[0].date).toLocaleDateString()} />
             </div>
 
             {chartData.length > 1 && (
               <>
-                <SectionTitle>{t === 'weight' ? `Strength progress (${unit})` : t === 'bodyweight' ? 'Best set reps' : 'Best time (sec)'}</SectionTitle>
+                <SectionTitle>{chartMeta.title}</SectionTitle>
                 <Card className="px-1 pb-2 pt-4">
                   <div className="h-52">
                     <ResponsiveContainer width="100%" height="100%">
@@ -190,12 +257,12 @@ export default function ExerciseDetail() {
                         <XAxis dataKey="i" type="number" domain={[0, "dataMax"]} allowDecimals={false} tickFormatter={(i: number) => chartData[i]?.date ?? ""} tick={{ fill: '#8b8b96', fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={20} />
                         <YAxis tick={{ fill: '#8b8b96', fontSize: 11 }} tickLine={false} axisLine={false} domain={['auto', 'auto']} />
                         <Tooltip labelFormatter={(i) => chartData[Number(i)]?.date ?? ''} contentStyle={{ background: '#1d1d22', border: '1px solid #2a2a31', borderRadius: 12 }} labelStyle={{ color: '#8b8b96' }} />
-                        <Line isAnimationActive={false} type="monotone" dataKey="value" name={t === 'weight' ? 'Est. 1RM' : 'Best'} stroke="#c6f432" strokeWidth={3} dot={{ r: 3, fill: '#c6f432' }} />
-                        {t === 'weight' && <Line isAnimationActive={false} type="monotone" dataKey="top" name="Top weight" stroke="#8b8b96" strokeWidth={2} strokeDasharray="4 4" dot={false} />}
+                        <Line isAnimationActive={false} type="monotone" dataKey="value" name={chartMeta.name} stroke="#c6f432" strokeWidth={3} dot={{ r: 3, fill: '#c6f432' }} />
+                        {chartMeta.hasTop && <Line isAnimationActive={false} type="monotone" dataKey="top" name="Top weight" stroke="#8b8b96" strokeWidth={2} strokeDasharray="4 4" dot={false} />}
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
-                  {t === 'weight' && <div className="px-3 text-[11px] text-muted">Solid = estimated 1-rep max · Dashed = heaviest weight used</div>}
+                  {chartMeta.hasTop && <div className="px-3 text-[11px] text-muted">Solid = estimated 1-rep max · Dashed = heaviest weight used</div>}
                 </Card>
               </>
             )}

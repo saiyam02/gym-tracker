@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 /** Number field with − / + buttons. Keeps a local string so typing "42." works. */
 export function Stepper({
-  value, onChange, step, min = 0, decimals = true, placeholder, disabled,
+  value, onChange, step, min = 0, decimals = true, placeholder, disabled, compact = false,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
@@ -12,6 +12,7 @@ export function Stepper({
   decimals?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const [text, setText] = useState(value == null ? '' : String(value));
   useEffect(() => {
@@ -25,10 +26,12 @@ export function Stepper({
     onChange(next);
   };
 
+  const btnCls = compact ? 'w-5' : 'w-8';
+
   return (
     <div className={`flex items-center rounded-xl bg-card2 ${disabled ? 'opacity-60' : ''}`}>
-      <button type="button" tabIndex={-1} onClick={() => bump(-step)} className="flex h-10 w-8 items-center justify-center text-muted active:text-white" aria-label="Decrease">
-        <Minus size={16} />
+      <button type="button" tabIndex={-1} onClick={() => bump(-step)} className={`flex h-10 ${btnCls} shrink-0 items-center justify-center text-muted active:text-white`} aria-label="Decrease">
+        <Minus size={compact ? 12 : 16} />
       </button>
       <input
         value={text}
@@ -41,10 +44,10 @@ export function Stepper({
           setText(t);
           onChange(t === '' || t === '.' ? null : Number(t));
         }}
-        className="h-10 w-full min-w-0 bg-transparent text-center text-base font-semibold tabular-nums outline-none placeholder:text-muted/50"
+        className={`h-10 w-full min-w-0 bg-transparent text-center ${compact ? 'text-[13px]' : 'text-base'} font-semibold tabular-nums outline-none placeholder:text-muted/50`}
       />
-      <button type="button" tabIndex={-1} onClick={() => bump(step)} className="flex h-10 w-8 items-center justify-center text-muted active:text-white" aria-label="Increase">
-        <Plus size={16} />
+      <button type="button" tabIndex={-1} onClick={() => bump(step)} className={`flex h-10 ${btnCls} shrink-0 items-center justify-center text-muted active:text-white`} aria-label="Increase">
+        <Plus size={compact ? 12 : 16} />
       </button>
     </div>
   );

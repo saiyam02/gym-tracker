@@ -144,7 +144,7 @@ export default function History() {
           {w.exercises.map((e, i) => {
             const exercise = ex.get(e.exerciseId);
             const working = e.sets.filter(isWorking);
-            const best = [...working].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || (b.reps ?? 0) - (a.reps ?? 0) || (b.duration ?? 0) - (a.duration ?? 0))[0];
+            const best = [...working].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || (b.distance ?? 0) - (a.distance ?? 0) || (b.speed ?? 0) - (a.speed ?? 0) || (b.height ?? 0) - (a.height ?? 0) || (b.reps ?? 0) - (a.reps ?? 0) || (b.duration ?? 0) - (a.duration ?? 0))[0];
             const on = highlight === e.exerciseId;
             return (
               <div key={i} className={cx('flex items-center gap-2 text-sm', highlight && !on && 'opacity-40')}>

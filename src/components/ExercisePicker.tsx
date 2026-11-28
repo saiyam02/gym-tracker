@@ -1,5 +1,6 @@
 import { Check, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { TYPE_LABEL } from '../lib/exerciseFields';
 import { saveRow, uid } from '../lib/db';
 import { useExercises, useWorkouts } from '../lib/hooks';
 import { matchesQuery } from '../data/exercises';
@@ -123,11 +124,11 @@ function CreateCustom({ initialName, onCancel, onCreated }: { initialName: strin
       <Field label="Muscle group">
         <div className="flex flex-wrap gap-2">{MUSCLES.map((m) => <Chip key={m} active={m === muscle} onClick={() => setMuscle(m)}>{m}</Chip>)}</div>
       </Field>
-      <Field label="Tracking type">
+      <Field label="Tracking units">
         <div className="flex flex-wrap gap-2">
-          <Chip active={type === 'weight'} onClick={() => setType('weight')}>Weight × reps</Chip>
-          <Chip active={type === 'bodyweight'} onClick={() => setType('bodyweight')}>Bodyweight reps</Chip>
-          <Chip active={type === 'time'} onClick={() => setType('time')}>Time</Chip>
+          {(['weight', 'bodyweight', 'assisted', 'time', 'weight_distance', 'treadmill', 'cardio_machine', 'rowing'] as ExerciseType[]).map((t) => (
+            <Chip key={t} active={type === t} onClick={() => setType(t)}>{TYPE_LABEL[t]}</Chip>
+          ))}
         </div>
       </Field>
       <Field label="Equipment (optional)"><input value={equipment} onChange={(e) => setEquipment(e.target.value)} placeholder="e.g. Smith machine" className="input" /></Field>

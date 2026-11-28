@@ -1,4 +1,5 @@
 import type { Exercise, Unit, WorkoutRow, WorkoutSet } from '../types';
+import { fmtDistKm, fmtDistM, fmtHeight, fmtSpeed } from './exerciseFields';
 
 // ---------------- units ----------------
 const LB = 2.20462;
@@ -31,9 +32,14 @@ export const e1rm = (w: number, r: number) => (r <= 1 ? w : w * (1 + r / 30));
 
 export const isWorking = (s: WorkoutSet) => s.done && !s.warmup;
 
-export const setVolume = (s: WorkoutSet) => (isWorking(s) && s.weight && s.reps ? s.weight * s.reps : 0);
+export const setVolume = (s: WorkoutSet, type?: Exercise['type']) => {
+  if (!isWorking(s)) return 0;
+  if (type === 'assisted') return 0;
+  if (type === 'weight_distance' || (!s.reps && s.distance)) return s.weight && s.distance ? s.weight * (s.distance / 10) : 0;
+  return s.weight && s.reps ? s.weight * s.reps : 0;
+};
 
-export const workoutVolume = (w: { exercises: { sets: WorkoutSet[] }[] }) =>
+export const workoutVolume = (w: { exercises: { exerciseId?: string; sets: WorkoutSet[] }[] }) =>
   w.exercises.reduce((t, e) => t + e.sets.reduce((a, s) => a + setVolume(s), 0), 0);
 
 export const workoutSetCount = (w: { exercises: { sets: WorkoutSet[] }[] }) =>
@@ -61,9 +67,63 @@ export function exerciseHistory(workouts: WorkoutRow[], exerciseId: string): Ses
 export const lastSession = (workouts: WorkoutRow[], exerciseId: string) => exerciseHistory(workouts, exerciseId)[0] ?? null;
 
 export const fmtSet = (s: WorkoutSet, unit: Unit, type: Exercise['type']) => {
-  if (type === 'time') return fmtDuration(s.duration ?? 0);
-  if (type === 'bodyweight') return s.weight ? `+${fmtW(s.weight, unit)} × ${s.reps ?? 0}` : `${s.reps ?? 0} reps`;
-  return `${trim(toDisplay(s.weight ?? 0, unit)!)} × ${s.reps ?? 0}`;
+  switch (type) {
+    case 'time':
+      return fmtDuration(s.duration ?? 0);
+    case 'bodyweight':
+    case 'band_reps':
+      return s.weight ? `+${fmtW(s.weight, unit)} × ${s.reps ?? 0}` : `${s.reps ?? 0} reps`;
+    case 'assisted':
+      return s.weight ? `−${fmtW(s.weight, unit)} × ${s.reps ?? 0}` : `${s.reps ?? 0} reps`;
+    case 'weight_time':
+      return `${fmtW(s.weight, unit)} × ${fmtDuration(s.duration ?? 0)}`;
+    case 'weight_distance': {
+      const parts = [fmtW(s.weight, unit)];
+      if (s.distance != null) parts.push(fmtDistM(s.distance, unit));
+      if (s.duration != null) parts.push(fmtDuration(s.duration));
+      return parts.join(' × ');
+    }
+    case 'jump_height':
+      return s.height ? `${fmtHeight(s.height, unit)} × ${s.reps ?? 0}` : `${s.reps ?? 0} reps`;
+    case 'treadmill': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.speed != null) parts.push(fmtSpeed(s.speed, unit));
+      if (s.incline != null) parts.push(`${trim(s.incline)}% incl`);
+      return parts.join(' · ');
+    }
+    case 'cardio_machine': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.resistance != null) parts.push(`lvl ${s.resistance}`);
+      if (s.distance != null) parts.push(fmtDistKm(s.distance, unit));
+      return parts.join(' · ');
+    }
+    case 'stairs': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.resistance != null) parts.push(`lvl ${s.resistance}`);
+      if (s.reps != null) parts.push(`${s.reps} flr`);
+      return parts.join(' · ');
+    }
+    case 'rowing': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.distance != null) parts.push(`${Math.round(s.distance)}m`);
+      if (s.resistance != null) parts.push(`damper ${s.resistance}`);
+      return parts.join(' · ');
+    }
+    case 'jump_rope': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.reps != null) parts.push(`${s.reps} jumps`);
+      return parts.join(' · ');
+    }
+    case 'cardio_distance': {
+      const parts = [fmtDuration(s.duration ?? 0)];
+      if (s.distance != null) parts.push(fmtDistKm(s.distance, unit));
+      if (s.speed != null) parts.push(fmtSpeed(s.speed, unit));
+      return parts.join(' · ');
+    }
+    case 'weight':
+    default:
+      return `${trim(toDisplay(s.weight ?? 0, unit)!)} × ${s.reps ?? 0}`;
+  }
 };
 
 export const fmtSession = (sess: Session, unit: Unit, type: Exercise['type']) => {
@@ -77,7 +137,7 @@ export const fmtSession = (sess: Session, unit: Unit, type: Exercise['type']) =>
 };
 
 // ---------------- personal records ----------------
-export type PRKind = 'weight' | 'e1rm' | 'reps' | 'duration';
+export type PRKind = 'weight' | 'e1rm' | 'reps' | 'duration' | 'distance' | 'speed' | 'height';
 export interface PR {
   exerciseId: string;
   kind: PRKind;
@@ -88,15 +148,36 @@ export const PR_LABEL: Record<PRKind, string> = {
   e1rm: 'Best est. 1RM',
   reps: 'Most reps',
   duration: 'Longest time',
+  distance: 'Longest distance',
+  speed: 'Fastest speed',
+  height: 'Highest box/jump',
 };
+
+export function fmtPR(kind: PRKind, val: number, unit: Unit, type?: Exercise['type']) {
+  if (kind === 'weight' || kind === 'e1rm') return fmtW(val, unit);
+  if (kind === 'duration') return fmtDuration(val);
+  if (kind === 'speed') return fmtSpeed(val, unit);
+  if (kind === 'height') return fmtHeight(val, unit);
+  if (kind === 'distance') {
+    if (type === 'rowing') return `${Math.round(val)} m`;
+    if (type === 'weight_distance') return fmtDistM(val, unit);
+    return fmtDistKm(val, unit);
+  }
+  if (type === 'stairs') return `${val} floors`;
+  if (type === 'jump_rope') return `${val} jumps`;
+  return `${val} reps`;
+}
 
 export interface Bests {
   weight: number;
   e1rm: number;
   reps: number;
   duration: number;
+  distance: number;
+  speed: number;
+  height: number;
 }
-const emptyBests = (): Bests => ({ weight: 0, e1rm: 0, reps: 0, duration: 0 });
+const emptyBests = (): Bests => ({ weight: 0, e1rm: 0, reps: 0, duration: 0, distance: 0, speed: 0, height: 0 });
 
 function setBests(s: WorkoutSet): Bests {
   return {
@@ -104,6 +185,9 @@ function setBests(s: WorkoutSet): Bests {
     e1rm: s.weight && s.reps ? e1rm(s.weight, s.reps) : 0,
     reps: s.reps ?? 0,
     duration: s.duration ?? 0,
+    distance: s.distance ?? 0,
+    speed: s.speed ?? 0,
+    height: s.height ?? 0,
   };
 }
 
@@ -111,8 +195,24 @@ function setBests(s: WorkoutSet): Bests {
 const dedupe = (prs: PR[]) =>
   prs.filter((p) => p.kind !== 'e1rm' || !prs.some((q) => q.exerciseId === p.exerciseId && q.kind === 'weight'));
 
-const relevantKinds = (type: Exercise['type']): PRKind[] =>
-  type === 'weight' ? ['weight', 'e1rm'] : type === 'bodyweight' ? ['reps'] : ['duration'];
+const relevantKinds = (type: Exercise['type']): PRKind[] => {
+  switch (type) {
+    case 'weight': return ['weight', 'e1rm'];
+    case 'bodyweight':
+    case 'band_reps':
+    case 'assisted': return ['reps'];
+    case 'time': return ['duration'];
+    case 'weight_time': return ['weight', 'duration'];
+    case 'weight_distance': return ['weight', 'distance'];
+    case 'jump_height': return ['height', 'reps'];
+    case 'treadmill': return ['duration', 'speed'];
+    case 'cardio_machine':
+    case 'rowing': return ['duration', 'distance'];
+    case 'cardio_distance': return ['distance', 'speed'];
+    case 'stairs':
+    case 'jump_rope': return ['duration', 'reps'];
+  }
+};
 
 export function bestsFor(workouts: WorkoutRow[], exerciseId: string): Bests & { dates: Partial<Record<PRKind, string>> } {
   const b = { ...emptyBests(), dates: {} as Partial<Record<PRKind, string>> };
@@ -277,13 +377,60 @@ export function overloadHint(last: Session | null, unit: Unit, type: Exercise['t
     if (top > 0 && minReps >= 10) return `You hit ${minReps}+ reps on every set — try ${fmtW(top + toKg(weightStep(unit), unit)!, unit)} today 💪`;
     if (top > 0) return `Goal: beat ${fmtW(top, unit)} × ${Math.max(...topSets.map((s) => s.reps ?? 0))}, or add a rep to each set`;
   }
-  if (type === 'bodyweight') {
+  if (type === 'bodyweight' || type === 'band_reps') {
     const best = Math.max(...working.map((s) => s.reps ?? 0));
     return `Goal: beat ${best} reps on your best set`;
+  }
+  if (type === 'assisted') {
+    const minAssist = Math.min(...working.map((s) => s.weight ?? Infinity));
+    const bestReps = Math.max(...working.map((s) => s.reps ?? 0));
+    if (isFinite(minAssist) && bestReps >= 10) return `You hit ${bestReps} reps — try reducing assistance from −${fmtW(minAssist, unit)} 💪`;
+    return `Goal: beat ${bestReps} reps or use less assistance`;
   }
   if (type === 'time') {
     const best = Math.max(...working.map((s) => s.duration ?? 0));
     return `Goal: hold longer than ${fmtDuration(best)}`;
+  }
+  if (type === 'weight_time') {
+    const top = Math.max(...working.map((s) => s.weight ?? 0));
+    const best = Math.max(...working.map((s) => s.duration ?? 0));
+    return `Goal: hold ${fmtW(top, unit)} longer than ${fmtDuration(best)}`;
+  }
+  if (type === 'weight_distance') {
+    const top = Math.max(...working.map((s) => s.weight ?? 0));
+    const dist = Math.max(...working.map((s) => s.distance ?? 0));
+    return `Goal: carry/push ${fmtW(top, unit)} past ${fmtDistM(dist, unit)} or add weight`;
+  }
+  if (type === 'jump_height') {
+    const h = Math.max(...working.map((s) => s.height ?? 0));
+    const r = Math.max(...working.map((s) => s.reps ?? 0));
+    return h > 0 ? `Goal: beat ${fmtHeight(h, unit)} × ${r} reps` : `Goal: beat ${r} clean jumps`;
+  }
+  if (type === 'treadmill') {
+    const s = working[0];
+    if (s.speed != null) {
+      const inc = s.incline != null ? ` at ${trim(s.incline)}% incline` : '';
+      return `Last pace: ${fmtSpeed(s.speed, unit)}${inc} — bump speed +0.5 or incline +0.5% 🔥`;
+    }
+  }
+  if (type === 'cardio_machine' || type === 'stairs') {
+    const lvl = Math.max(...working.map((s) => s.resistance ?? 0));
+    const dur = Math.max(...working.map((s) => s.duration ?? 0));
+    return lvl > 0 ? `Last: ${fmtDuration(dur)} at level ${lvl} — try +1 level or +2 min` : `Goal: beat ${fmtDuration(dur)}`;
+  }
+  if (type === 'rowing') {
+    const dist = Math.max(...working.map((s) => s.distance ?? 0));
+    const dur = Math.max(...working.map((s) => s.duration ?? 0));
+    return dist > 0 ? `Last: ${Math.round(dist)}m in ${fmtDuration(dur)} — aim further or faster` : `Goal: beat ${fmtDuration(dur)}`;
+  }
+  if (type === 'jump_rope') {
+    const jumps = Math.max(...working.map((s) => s.reps ?? 0));
+    const dur = Math.max(...working.map((s) => s.duration ?? 0));
+    return jumps > 0 ? `Goal: beat ${jumps} jumps or go past ${fmtDuration(dur)}` : `Goal: skip longer than ${fmtDuration(dur)}`;
+  }
+  if (type === 'cardio_distance') {
+    const dist = Math.max(...working.map((s) => s.distance ?? 0));
+    return dist > 0 ? `Goal: beat ${fmtDistKm(dist, unit)} or improve your pace` : null;
   }
   return null;
 }

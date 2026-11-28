@@ -82,8 +82,38 @@ const COMPOUND = new Set([
   'walking-lunge', 'bulgarian-split-squat', 'hip-thrust', 'overhead-press', 'db-shoulder-press', 'arnold-press', 'close-grip-bench',
 ]);
 
-/** MET values from the 2024 Adult Compendium of Physical Activities. */
-const CARDIO_MET: Record<string, number> = { treadmill: 6.0, cycling: 6.8, rowing: 7.0, 'jump-rope': 11.0 };
+/** MET values from the 2024 Adult Compendium of Physical Activities + ACSM metabolic equations. */
+const CARDIO_MET: Record<string, number> = {
+  treadmill: 6.0, 'fx-running_treadmill': 8.5, 'fx-walking_treadmill': 3.8,
+  cycling: 6.8, 'fx-recumbent_bike': 5.5, 'fx-elliptical_trainer': 5.0,
+  'fx-stairmaster': 9.0, 'fx-step_mill': 9.0,
+  rowing: 7.0, 'jump-rope': 11.0, 'fx-fast_skipping': 10.0,
+  'fx-bicycling': 7.5, 'fx-trail_running_walking': 7.0, 'fx-skating': 7.0,
+  'fx-prowler_sprint': 8.0,
+};
+
+function setCardioMet(ex: Exercise, s: import('../types').WorkoutSet): number {
+  if (ex.muscle === 'Stretching') return 2.3;
+  // ACSM treadmill equation (VO2 in mL/kg/min, 1 MET = 3.5 mL/kg/min)
+  if (ex.type === 'treadmill' && s.speed != null && s.speed > 0) {
+    const v = (s.speed * 1000) / 60; // meters/min
+    const grade = Math.max(0, s.incline ?? 0) / 100;
+    const running = s.speed >= 7.2; // >= 4.5 mph
+    const vo2 = running ? 0.2 * v + 0.9 * v * grade + 3.5 : 0.1 * v + 1.8 * v * grade + 3.5;
+    return Math.min(18, Math.max(2, vo2 / 3.5));
+  }
+  if ((ex.type === 'cardio_machine' || ex.type === 'stairs') && s.resistance != null) {
+    const base = ex.type === 'stairs' ? 6.0 : 4.0;
+    return Math.min(14, base + s.resistance * 0.4);
+  }
+  if (ex.type === 'rowing' && s.distance && s.duration) {
+    const paceMinPer500 = (s.duration / 60) / (s.distance / 500);
+    if (paceMinPer500 < 2.0) return 12.0;
+    if (paceMinPer500 < 2.3) return 8.5;
+    return 6.0;
+  }
+  return CARDIO_MET[ex.id] ?? 6.0;
+}
 
 export interface CalorieEstimate {
   low: number;
@@ -108,10 +138,11 @@ export function workoutCalories(w: WorkoutRow, kg: number, get: (id: string) => 
     const ex = get(e.exerciseId);
     const done = e.sets.filter(isWorking);
     if (ex.muscle === 'Cardio' || ex.muscle === 'Stretching') {
-      const m = done.reduce((a, s) => a + (s.duration ?? 0), 0) / 60;
-      cardioMin += m;
-      const met = ex.muscle === 'Stretching' ? 2.3 : (CARDIO_MET[ex.id] ?? 6);
-      cardioKcal += (met - 1) * kg * (m / 60);
+      for (const s of done) {
+        const m = (s.duration ?? 0) / 60;
+        cardioMin += m;
+        cardioKcal += (setCardioMet(ex, s) - 1) * kg * (m / 60);
+      }
     } else {
       sets += done.length;
       if (COMPOUND.has(ex.id)) compound += done.length;

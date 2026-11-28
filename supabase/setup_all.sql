@@ -150,3 +150,6 @@ create policy "own photos delete" on storage.objects for delete to authenticated
 
 -- ---------- Data API access (see note in 001_init.sql) ----------
 grant select, insert, update, delete on public.body_logs to authenticated;
+
+-- v1.2: allow extended tracking types on custom_exercises (treadmill, cardio_machine, rowing, weight_distance, etc.)
+alter table public.custom_exercises drop constraint if exists custom_exercises_type_check;
