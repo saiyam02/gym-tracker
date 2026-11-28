@@ -1,0 +1,152 @@
+-- Gym Tracker: complete database setup (001_init.sql + 002_body.sql combined).
+-- Paste this whole file into Supabase → SQL Editor → New query → Run. Safe to run more than once.
+
+-- Gym Tracker schema
+-- Run this in Supabase Dashboard → SQL Editor → New query → Run.
+--
+-- Every table uses a composite primary key (user_id, id) and soft deletes,
+-- which keeps the offline-first sync simple: the app upserts dirty rows and
+-- pulls everything back, resolving conflicts by `updated_at` (last write wins).
+
+-- ---------- settings (one row per user, id = 'settings') ----------
+create table if not exists public.settings (
+  user_id      uuid not null default auth.uid() references auth.users on delete cascade,
+  id           text not null,
+  unit         text not null default 'kg' check (unit in ('kg', 'lb')),
+  weekly_goal  int  not null default 3,
+  rest_seconds int  not null default 90,
+  deleted      boolean not null default false,
+  updated_at   timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- custom exercises created by the user ----------
+create table if not exists public.custom_exercises (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null,
+  name       text not null,
+  muscle     text not null,
+  equipment  text,
+  type       text not null default 'weight' check (type in ('weight', 'bodyweight', 'time')),
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- per-exercise preferences (custom video link, personal notes) ----------
+create table if not exists public.exercise_prefs (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null, -- exercise id
+  video_url  text,
+  notes      text,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- saved routines ----------
+-- exercises: [{ "exerciseId": "bench-press", "sets": 3 }, ...]
+create table if not exists public.routines (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null,
+  name       text not null,
+  exercises  jsonb not null default '[]'::jsonb,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- ---------- finished workouts ----------
+-- exercises: [{ "exerciseId": "...", "sets": [{ "weight": 40, "reps": 8, "duration": null, "warmup": false, "done": true }] }]
+create table if not exists public.workouts (
+  user_id     uuid not null default auth.uid() references auth.users on delete cascade,
+  id          text not null,
+  name        text not null,
+  routine_id  text,
+  started_at  timestamptz not null,
+  finished_at timestamptz not null,
+  exercises   jsonb not null default '[]'::jsonb,
+  notes       text,
+  deleted     boolean not null default false,
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists workouts_user_started_idx on public.workouts (user_id, started_at desc);
+
+-- ---------- Row Level Security: each user sees only their own rows ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['settings', 'custom_exercises', 'exercise_prefs', 'routines', 'workouts'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "own rows" on public.%I', t);
+    execute format(
+      'create policy "own rows" on public.%I for all to authenticated
+         using (auth.uid() = user_id) with check (auth.uid() = user_id)', t);
+  end loop;
+end $$;
+
+-- ---------- Data API access ----------
+-- Explicit grants so the app works even if "Grant API access to new tables automatically"
+-- was turned off when the project was created. RLS above still limits rows to their owner.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.settings, public.custom_exercises, public.exercise_prefs, public.routines, public.workouts
+  to authenticated;
+
+-- v1.1: body profile, body logs (weigh-ins + measurements), progress photos.
+-- Run in Supabase Dashboard → SQL Editor after 001_init.sql.
+
+-- ---------- body profile fields on settings ----------
+alter table public.settings add column if not exists sex        text check (sex in ('male', 'female'));
+alter table public.settings add column if not exists birth_year int;
+alter table public.settings add column if not exists height_cm  numeric;
+alter table public.settings add column if not exists ethnicity  text;
+alter table public.settings add column if not exists activity   text;
+
+-- ---------- weigh-ins & measurements ----------
+create table if not exists public.body_logs (
+  user_id         uuid not null default auth.uid() references auth.users on delete cascade,
+  id              text not null,
+  date            timestamptz not null,
+  weight_kg       numeric,
+  waist_cm        numeric,
+  neck_cm         numeric,
+  hip_cm          numeric,
+  body_fat        numeric,
+  body_fat_source text check (body_fat_source in ('tape', 'photo', 'manual')),
+  photo_path      text,
+  notes           text,
+  deleted         boolean not null default false,
+  updated_at      timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.body_logs enable row level security;
+drop policy if exists "own rows" on public.body_logs;
+create policy "own rows" on public.body_logs for all to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ---------- private storage bucket for progress photos ----------
+-- Files live at progress-photos/<user_id>/<photo_id>.jpg and only the owner can access them.
+insert into storage.buckets (id, name, public)
+values ('progress-photos', 'progress-photos', false)
+on conflict (id) do nothing;
+
+drop policy if exists "own photos select" on storage.objects;
+drop policy if exists "own photos insert" on storage.objects;
+drop policy if exists "own photos update" on storage.objects;
+drop policy if exists "own photos delete" on storage.objects;
+
+create policy "own photos select" on storage.objects for select to authenticated
+  using (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own photos insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own photos update" on storage.objects for update to authenticated
+  using (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own photos delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'progress-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ---------- Data API access (see note in 001_init.sql) ----------
+grant select, insert, update, delete on public.body_logs to authenticated;
