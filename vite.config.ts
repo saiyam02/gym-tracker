@@ -4,7 +4,19 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  build: { chunkSizeWarningLimit: 3200 },
+  build: {
+    chunkSizeWarningLimit: 1000,
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('exercises-extra.json') || id.includes('curated-images.json')) return 'exercise-db';
+          if (id.includes('node_modules/@zxing')) return 'scanner-lib';
+          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'charts-lib';
+          if (id.includes('node_modules/')) return 'vendor';
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -27,15 +39,16 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
           {
-            // exercise demo images: cache once, then available offline
+            // exercise demo images live on jsDelivr CDN (0 Vercel/Supabase bandwidth) & cache locally for 180 days
             urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/gh\/yuhonas\/free-exercise-db/,
             handler: 'CacheFirst',
-            options: { cacheName: 'exercise-images', expiration: { maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 90 }, cacheableResponse: { statuses: [0, 200] } },
+            options: { cacheName: 'exercise-images', expiration: { maxEntries: 900, maxAgeSeconds: 60 * 60 * 24 * 180 }, cacheableResponse: { statuses: [0, 200] } },
           },
         ],
       },

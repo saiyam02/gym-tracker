@@ -1,5 +1,5 @@
 import { Camera, Check, Flame, Loader2, Plus, ScanBarcode, Sparkles, Trash2, Utensils } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { VERIFIED_MAP } from '../data/foods-verified';
 import { deleteRow, saveRow, uid } from '../lib/db';
 import {
@@ -35,10 +35,11 @@ import type {
   SavedMealRow,
   SettingsRow,
 } from '../types';
-import { BarcodeScanner } from './BarcodeScanner';
 import { Field } from './ExercisePicker';
 import { Stepper } from './Stepper';
 import { Button, Card, Chip, cx, Sheet } from './ui';
+
+const BarcodeScanner = lazy(() => import('./BarcodeScanner').then((m) => ({ default: m.BarcodeScanner })));
 
 const CATEGORIES = ['Protein', 'South Asian', 'Carbs', 'Dairy', 'Supplements', 'Fats & Oils', 'Fruit & Veg', 'My Foods'];
 
@@ -606,19 +607,23 @@ export function AddFoodSheet({
         )}
       </Sheet>
 
-      <BarcodeScanner
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onFound={(food) => {
-          setScannerOpen(false);
-          setPicked({ food });
-        }}
-        onNotFound={(code) => {
-          setScannerOpen(false);
-          setNotFoundBarcode(code);
-          setSubMode('label');
-        }}
-      />
+      {scannerOpen && (
+        <Suspense fallback={null}>
+          <BarcodeScanner
+            open={scannerOpen}
+            onClose={() => setScannerOpen(false)}
+            onFound={(food) => {
+              setScannerOpen(false);
+              setPicked({ food });
+            }}
+            onNotFound={(code) => {
+              setScannerOpen(false);
+              setNotFoundBarcode(code);
+              setSubMode('label');
+            }}
+          />
+        </Suspense>
+      )}
 
       <PortionSheet
         food={picked?.food ?? null}

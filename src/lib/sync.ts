@@ -7,9 +7,9 @@ export type SyncState = 'idle' | 'syncing' | 'offline' | 'error' | 'disabled';
 
 let state: SyncState = supabase ? 'idle' : 'disabled';
 let lastSyncedAt: string | null = null;
-const listeners = new Set<() => void>();
 // cached snapshot so useSyncExternalStore gets a stable reference between changes
 let snapshot: { state: SyncState; lastSyncedAt: string | null } = { state, lastSyncedAt };
+const listeners = new Set<() => void>();
 const emit = () => {
   snapshot = { state, lastSyncedAt };
   listeners.forEach((fn) => fn());
@@ -26,8 +26,9 @@ export const subscribeSync = (fn: () => void) => {
 let running: Promise<void> | null = null;
 
 /**
- * Push local dirty rows, then pull all remote rows and merge (last write wins on updated_at).
- * Personal workout data is small, so a full pull is simple and robust.
+ * Incremental delta sync (minimises Supabase egress bandwidth):
+ *   1) Pushes only locally modified rows (`_dirty = 1`) with `return=minimal`.
+ *   2) Pulls only rows with `updated_at > lastCursor` per table (2 bytes `[]` when unchanged!).
  */
 export function syncNow(): Promise<void> {
   if (!supabase) return Promise.resolve();
@@ -56,8 +57,9 @@ async function doSync() {
     for (const table of SYNC_TABLES) {
       try {
         const t = db.table(table);
+        const cursorKey = `cursor:${userId}:${table}`;
 
-        // push
+        // 1. Push only dirty rows (no .select() -> minimal response payload)
         const dirty = await t.where('_dirty').equals(1).toArray();
         if (dirty.length) {
           const rows = dirty.map(({ _dirty, ...r }) => ({ ...r, user_id: userId }));
@@ -66,29 +68,39 @@ async function doSync() {
           await db.transaction('rw', t, async () => {
             for (const r of dirty) {
               const cur = await t.get(r.id);
-              // only clear the flag if the row wasn't edited again while we were pushing
               if (cur && cur.updated_at === r.updated_at) await t.update(r.id, { _dirty: 0 });
             }
           });
         }
 
-        // pull
-        const { data: remote, error } = await client.from(table).select('*');
+        // 2. Incremental pull: only rows updated after our saved cursor
+        const savedCursor = ((await db.kv.get(cursorKey))?.value as string | undefined) ?? null;
+        let query = client.from(table).select('*');
+        if (savedCursor) query = query.gt('updated_at', savedCursor);
+
+        const { data: remote, error } = await query;
         if (error) throw error;
-        await db.transaction('rw', t, async () => {
-          for (const { user_id: _u, ...r } of remote ?? []) {
-            const local = await t.get(r.id);
-            if (!local || (!local._dirty && local.updated_at !== r.updated_at) || r.updated_at > local.updated_at) {
-              await t.put({ ...r, _dirty: 0 });
+
+        if (remote && remote.length > 0) {
+          let maxUpdated = savedCursor ?? '';
+          await db.transaction('rw', t, async () => {
+            for (const { user_id: _u, ...r } of remote) {
+              if (r.updated_at > maxUpdated) maxUpdated = r.updated_at;
+              const local = await t.get(r.id);
+              if (!local || (!local._dirty && local.updated_at !== r.updated_at) || r.updated_at > local.updated_at) {
+                await t.put({ ...r, _dirty: 0 });
+              }
             }
-          }
-        });
+          });
+          if (maxUpdated) await db.kv.put({ key: cursorKey, value: maxUpdated });
+        }
       } catch (tableErr) {
         console.warn(`Sync skipped ${table}:`, tableErr);
         hadError = true;
       }
     }
-    // upload progress photos taken while offline
+
+    // Upload progress photos taken while offline (each photo uploads once and stays cached locally)
     const pending = await db.photos.where('uploaded').equals(0).toArray();
     for (const ph of pending) {
       const { error } = await client.storage.from(PHOTO_BUCKET).upload(`${userId}/${ph.id}.jpg`, ph.blob, { contentType: 'image/jpeg', upsert: true });
@@ -105,7 +117,7 @@ async function doSync() {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
-export function scheduleSync(delay = 1500) {
+export function scheduleSync(delay = 3500) {
   if (!supabase) return;
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => void syncNow(), delay);
@@ -124,7 +136,10 @@ export function startSyncLoop() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void syncNow();
   });
-  setInterval(() => void syncNow(), 60_000);
+  // Poll gently every 5 min only while the app is visible in the foreground
+  setInterval(() => {
+    if (document.visibilityState === 'visible') void syncNow();
+  }, 300_000);
   void syncNow();
 }
 
