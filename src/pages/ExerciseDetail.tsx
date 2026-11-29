@@ -84,7 +84,7 @@ export default function ExerciseDetail() {
       <Header back title={exercise.name} sub={`${exercise.muscle}${exercise.equipment ? ` · ${exercise.equipment}` : ''} · ${TYPE_LABEL[t]}`} />
 
       {/* Demo images (start / end position) */}
-      {info?.images && info.images.length > 0 && !embed && <div className="mb-3"><ExerciseDemo images={info.images} name={exercise.name} /></div>}
+      {info?.images && info.images.length > 0 && !embed && <div className="mb-3"><ExerciseDemo key={exercise.id} images={info.images} name={exercise.name} /></div>}
 
       {/* Video */}
       {embed ? (

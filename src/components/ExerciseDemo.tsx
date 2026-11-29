@@ -1,36 +1,30 @@
 import { ImageOff, Pause, Play } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { imageUrl } from '../data/exercises';
 
 /**
- * Option 2 for Exercise Detail view:
- * Stacks both images (Start stays solid at 100% opacity underneath so background never flashes through;
- * End sits on top and cross-fades smoothly over 420ms ease-in-out every 1.4s once both images are loaded).
+ * Exercise detail visual guide:
+ * - Zero `onLoad` visibility gates (eliminates Safari / Service Worker cache race conditions that caused blank/stuck frames).
+ * - Dark `bg-card2` container (never flashes white).
+ * - Smooth 500ms cross-fade between Start (base layer, always visible) and End (overlay layer) every 1.5s,
+ *   plus instant manual switching via Start / End buttons or horizontal swipe.
  */
 export function ExerciseDemo({ images, name }: { images: string[]; name: string }) {
-  const [frame, setFrame] = useState<0 | 1>(0);
+  const [step, setStep] = useState<0 | 1>(0);
   const [paused, setPaused] = useState(false);
-  const [startReady, setStartReady] = useState(false);
-  const [endReady, setEndReady] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  const bothReady = startReady && (images.length < 2 || endReady);
-
-  useEffect(() => {
-    setFrame(0);
-    setPaused(false);
-    setStartReady(false);
-    setEndReady(false);
-    setFailed(false);
-  }, [images]);
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
-    if (paused || images.length < 2 || !bothReady) return;
-    const t = setInterval(() => setFrame((f) => (f === 0 ? 1 : 0)), 1400);
-    return () => clearInterval(t);
-  }, [paused, images.length, bothReady]);
+    if (paused || images.length < 2) return;
+    const timer = setInterval(() => {
+      setStep((s) => (s === 0 ? 1 : 0));
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [paused, images.length]);
 
   if (!images.length) return null;
+
   if (failed) {
     return (
       <div className="flex aspect-[3/2] items-center justify-center gap-2 rounded-2xl border border-line bg-card text-sm text-muted">
@@ -41,63 +35,87 @@ export function ExerciseDemo({ images, name }: { images: string[]; name: string 
 
   return (
     <div
-      onClick={() => setPaused((p) => !p)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setPaused((p) => !p)}
-      aria-label={paused ? 'Play movement diagram' : 'Pause movement diagram'}
-      className="relative block aspect-[3/2] w-full cursor-pointer overflow-hidden rounded-2xl border border-line bg-white select-none"
+      onClick={() => images.length > 1 && setPaused((p) => !p)}
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current == null || images.length < 2) return;
+        const dx = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+        touchStartX.current = null;
+        if (Math.abs(dx) > 40) {
+          setPaused(true);
+          setStep(dx < 0 ? 1 : 0);
+        }
+      }}
+      className="relative grid aspect-[3/2] w-full cursor-pointer overflow-hidden rounded-2xl border border-line bg-card2 select-none [grid-template-areas:'hero']"
     >
-      {/* Base layer: Start position stays solid opacity-100 so white never bleeds through mid-fade */}
+      {/* Frame 0 (Start): always rendered at full opacity as the solid base layer */}
       <img
         src={imageUrl(images[0])}
         alt={`${name} — start position`}
-        decoding="async"
-        onLoad={() => setStartReady(true)}
+        loading="eager"
+        decoding="sync"
         onError={() => setFailed(true)}
-        className={`h-full w-full object-contain transition-opacity duration-300 ${startReady ? 'opacity-100' : 'opacity-0'}`}
+        className="h-full w-full object-cover [grid-area:hero]"
       />
 
-      {/* Top layer: End position smoothly cross-fades over 420ms ease-in-out */}
+      {/* Frame 1 (End): stacked in the same CSS grid cell, smoothly cross-fading */}
       {images[1] && (
         <img
           src={imageUrl(images[1])}
           alt={`${name} — end position`}
-          decoding="async"
-          onLoad={() => setEndReady(true)}
+          loading="eager"
+          decoding="sync"
           onError={() => setFailed(true)}
-          style={{ transition: 'opacity 420ms ease-in-out' }}
-          className={`absolute inset-0 h-full w-full object-contain will-change-[opacity] ${
-            frame === 1 && endReady ? 'opacity-100' : 'opacity-0'
+          className={`h-full w-full object-cover transition-opacity duration-500 ease-in-out [grid-area:hero] ${
+            step === 1 ? 'opacity-100' : 'opacity-0'
           }`}
         />
       )}
 
       {images.length > 1 && (
-        <div className="absolute bottom-2.5 left-2.5 flex gap-1.5">
-          {(['Start', 'End'] as const).map((lbl, i) => (
+        <>
+          <div className="z-10 flex items-end justify-between p-2.5 [grid-area:hero] pointer-events-none">
+            <div className="flex gap-1.5 pointer-events-auto">
+              {(['Start', 'End'] as const).map((lbl, idx) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPaused(true);
+                    setStep(idx as 0 | 1);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    step === idx ? 'bg-accent text-black shadow-md' : 'bg-black/65 text-white/90 backdrop-blur-xs'
+                  }`}
+                >
+                  {idx + 1}. {lbl}
+                </button>
+              ))}
+            </div>
+
             <button
-              key={lbl}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setFrame(i as 0 | 1);
-                setPaused(true);
+                setPaused((p) => !p);
               }}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors duration-300 ${
-                frame === i ? 'bg-black text-white shadow-sm' : 'bg-black/35 text-white/85'
-              }`}
+              className="pointer-events-auto flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-xs"
             >
-              {lbl}
+              {paused ? (
+                <>
+                  <Play size={11} fill="currentColor" /> Play
+                </>
+              ) : (
+                <>
+                  <Pause size={11} fill="currentColor" /> Pause
+                </>
+              )}
             </button>
-          ))}
-        </div>
-      )}
-
-      {images.length > 1 && (
-        <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
-          {paused ? <><Play size={11} fill="currentColor" /> Paused</> : <><Pause size={11} fill="currentColor" /> Auto</>}
-        </span>
+          </div>
+        </>
       )}
     </div>
   );
