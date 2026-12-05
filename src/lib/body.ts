@@ -2,7 +2,7 @@
  * Body-science estimates. Every number here is an *estimate* built on published formulas;
  * the UI always shows how it was calculated and presents ranges where uncertainty is large.
  */
-import type { BodyLogRow, Ethnicity, Exercise, SettingsRow, Sex, WorkoutRow } from '../types';
+import type { BodyLogRow, Ethnicity, Exercise, SettingsRow, Sex, TrainingExperience, WorkoutRow } from '../types';
 import { isWorking, weekStart, type PR } from './stats';
 
 export const ETHNICITY_LABEL: Record<Ethnicity, string> = {
@@ -75,6 +75,12 @@ export const ACTIVITY_LABEL = {
   moderate: 'On my feet a lot (8–12k steps)',
   active: 'Physical job / very active',
 } as const;
+
+export const EXPERIENCE_LABEL: Record<TrainingExperience, string> = {
+  beginner: 'Beginner (< 1 yr consistent lifting)',
+  intermediate: 'Intermediate (1–3 yrs consistent lifting)',
+  advanced: 'Advanced (3+ yrs consistent lifting)',
+};
 
 const COMPOUND = new Set([
   'bench-press', 'incline-db-press', 'db-bench-press', 'push-up', 'dips', 'machine-chest-press', 'deadlift', 'pull-up', 'chin-up',
@@ -190,80 +196,337 @@ export function weightTrend(logsAsc: BodyLogRow[]): TrendPoint[] {
 
 // ---------------- muscle model ----------------
 
+export type MuscleTier = 1 | 2 | 3 | 4;
+
+export interface MuscleLimiter {
+  key: 'volume' | 'overload' | 'protein' | 'energy';
+  label: string;
+  detail: string;
+  missedKg: number;
+  tip: string;
+}
+
+export interface WeeklyNutritionSummary {
+  avgProtein: number;
+  avgKcal: number;
+  days: number;
+}
+
+export interface MuscleModelInput {
+  workoutsDesc: WorkoutRow[];
+  prsByWorkout: Map<string, PR[]>;
+  getExercise: (id: string) => Exercise;
+  sex: Sex;
+  age: number | null;
+  weightKg: number;
+  experience: TrainingExperience;
+  bodyLogsAsc: BodyLogRow[];
+  nutritionByWeek: Map<number, WeeklyNutritionSummary>;
+  tdeeKcal: number;
+}
+
 export interface MuscleEstimate {
   total: number;
+  potential: number;
+  capturedPct: number;
   low: number;
   high: number;
   thisWeek: number;
   /** per week: total before it, gain earned in it, and the training-day timestamps (for "since baseline") */
   byWeek: { week: number; total: number; gain: number; days: number[] }[];
   maxMonthly: number;
+  tier: MuscleTier;
+  tierLabel: string;
+  errorPct: number;
+  nextUpgrade: string | null;
+  limiters: MuscleLimiter[];
+  strengthWeeks: number;
 }
 
+const EXP_MONTHLY_PCT: Record<TrainingExperience, number[]> = {
+  beginner: [0.0125, 0.0065, 0.0035, 0.0018],
+  intermediate: [0.0065, 0.0035, 0.0018, 0.0012],
+  advanced: [0.003, 0.0018, 0.0012, 0.001],
+};
+
 /**
- * Natural lean-mass gain model (rates per Aragon & McDonald): year 1 ≈ 0.9 kg/month for men,
- * then roughly halving each year; women ≈ half. Each week's max is scaled by:
- *   consistency  = training days ÷ 3 (capped at 1)
- *   overload     = 1.0 if you set a PR within the last 4 weeks, else 0.7
- * Long breaks (> 3 weeks off) slowly reduce the total. It can never exceed the realistic max.
+ * Tiered natural lean-mass gain model (Aragon & McDonald %BW/mo rates + Schoenfeld volume curve):
+ *   Tier 1 (±40%): Strength workouts + profile (sex, age, weight, experience)
+ *   Tier 2 (±25–30%): Tier 1 + weight trend (≥14d) OR food logs (≥3 complete days/wk)
+ *   Tier 3 (±20%): Tier 1 + weight trend + food logs
+ *   Tier 4 (±15%): Tier 1 + ≥2 BF%/tape logs (≥28d apart) → blends direct ΔLean Mass with model
+ *
+ * Also computes counterfactual "Potential vs. Gained" and exact limiters ONLY from data the user logged.
  */
-export function muscleModel(
-  workoutsDesc: WorkoutRow[],
-  prsByWorkout: Map<string, PR[]>,
-  sex: Sex,
-  age: number | null,
-  nutritionFactorByWeek?: Map<number, number>,
-): MuscleEstimate {
-  const empty: MuscleEstimate = { total: 0, low: 0, high: 0, thisWeek: 0, byWeek: [], maxMonthly: 0 };
+export function muscleModel(input: MuscleModelInput): MuscleEstimate {
+  const { workoutsDesc, prsByWorkout, getExercise, sex, age, weightKg, experience, bodyLogsAsc, nutritionByWeek, tdeeKcal } = input;
+  const refKg = Math.min(100, Math.max(45, weightKg));
+  const ageFactor = age == null ? 1 : age >= 60 ? 0.55 : age >= 50 ? 0.7 : age >= 40 ? 0.85 : 1;
+  const sexFactor = sex === 'female' ? 0.5 : 1;
+  const rates = EXP_MONTHLY_PCT[experience] ?? EXP_MONTHLY_PCT.beginner;
+  const maxMonthly = refKg * rates[0] * sexFactor * ageFactor;
+
+  const empty: MuscleEstimate = {
+    total: 0, potential: 0, capturedPct: 100, low: 0, high: 0, thisWeek: 0, byWeek: [], maxMonthly,
+    tier: 1, tierLabel: 'Modelled', errorPct: 40,
+    nextUpgrade: 'Log your weight over 2+ weeks or track food to tighten this estimate.',
+    limiters: [], strengthWeeks: 0,
+  };
   if (!workoutsDesc.length) return empty;
+
   const asc = [...workoutsDesc].reverse();
   const first = weekStart(asc[0].started_at).getTime();
   const now = weekStart(new Date()).getTime();
-  const days = new Map<number, Set<string>>();
+  const WEEK = 7 * 864e5;
+
+  // Aggregate ONLY strength working sets & strength training days per week (cardio/stretching don't build muscle)
+  const weekSets = new Map<number, number>();
+  const weekDays = new Map<number, Set<string>>();
   const dayTimes = new Map<number, Map<string, number>>();
   const prWeeks = new Set<number>();
+
   for (const w of asc) {
     const k = weekStart(w.started_at).getTime();
-    if (!days.has(k)) days.set(k, new Set());
-    days.get(k)!.add(new Date(w.started_at).toDateString());
+    let strengthSetsInWorkout = 0;
+    for (const e of w.exercises) {
+      const ex = getExercise(e.exerciseId);
+      if (ex.muscle === 'Cardio' || ex.muscle === 'Stretching') continue;
+      strengthSetsInWorkout += e.sets.filter(isWorking).length;
+    }
+    if (strengthSetsInWorkout === 0) continue;
+    weekSets.set(k, (weekSets.get(k) ?? 0) + strengthSetsInWorkout);
+    if (!weekDays.has(k)) weekDays.set(k, new Set());
+    const ds = new Date(w.started_at).toDateString();
+    weekDays.get(k)!.add(ds);
     if (!dayTimes.has(k)) dayTimes.set(k, new Map());
     const dt = dayTimes.get(k)!;
-    const ds = new Date(w.started_at).toDateString();
     if (!dt.has(ds)) dt.set(ds, new Date(w.started_at).getTime());
     if (prsByWorkout.get(w.id)?.length) prWeeks.add(k);
   }
-  const yearRates = [0.9, 0.45, 0.22, 0.1];
-  const ageFactor = age == null ? 1 : age >= 50 ? 0.65 : age >= 40 ? 0.8 : 1;
-  const sexFactor = sex === 'female' ? 0.5 : 1;
-  const WEEK = 7 * 864e5;
+
+  if (weekSets.size === 0) return empty;
+
+  // Smoothed weight trend for inferring real calorie surplus/deficit per week
+  const trend = weightTrend(bodyLogsAsc);
+  const hasWeightTrend = trend.length >= 2 && (new Date(trend[trend.length - 1].date).getTime() - new Date(trend[0].date).getTime()) >= 14 * 864e5;
+  const trendAtMs = (ms: number): number | null => {
+    if (!trend.length) return null;
+    const firstMs = new Date(trend[0].date).getTime();
+    const lastMs = new Date(trend[trend.length - 1].date).getTime();
+    if (ms < firstMs - 7 * 864e5 || ms > lastMs + 7 * 864e5) return null;
+    let v = trend[0].trend;
+    for (const p of trend) if (new Date(p.date).getTime() <= ms) v = p.trend;
+    return v;
+  };
+
   let total = 0;
+  let potential = 0;
   let thisWeek = 0;
   let offStreak = 0;
+  let activeWeeks = 0;
+  let foodWeeksUsed = 0;
+  let weightTrendWeeksUsed = 0;
+
+  // Track marginal missed muscle per limiter (only when that data was actually logged)
+  let rawMissVolume = 0;
+  let rawMissOverload = 0;
+  let rawMissProtein = 0;
+  let rawMissEnergy = 0;
+
+  let totalSetsSum = 0;
+  let noPrWeeksCount = 0;
+  let proteinSumGPerKg = 0;
+  let proteinWeeksCount = 0;
+  let deficitSlopeSum = 0;
+  let deficitSlopeWeeks = 0;
+  let deficitKcalSum = 0;
+  let deficitKcalWeeks = 0;
+
+  const targetProteinG = Math.min(weightKg, 95) * 1.6;
   const byWeek: MuscleEstimate['byWeek'] = [];
+
   for (let k = first, i = 0; k <= now + 1; k += WEEK, i++) {
     const entry = { week: k, total, gain: 0, days: [...(dayTimes.get(k)?.values() ?? [])] };
     byWeek.push(entry);
-    const n = days.get(k)?.size ?? 0;
-    if (n === 0) {
+
+    const sets = weekSets.get(k) ?? 0;
+    const nDays = weekDays.get(k)?.size ?? 0;
+    if (sets === 0) {
       offStreak++;
       if (offStreak > 3) total = Math.max(0, total - 0.05);
       continue;
     }
+
     offStreak = 0;
-    const year = Math.min(3, Math.floor(i / 52));
-    const weeklyMax = (yearRates[year] * sexFactor * ageFactor * 12) / 52;
-    const consistency = Math.min(1, n / 3);
-    let overload = 0.7;
-    for (let j = 0; j < 4; j++) if (prWeeks.has(k - j * WEEK)) overload = 1;
-    // first 2 weeks: no PRs possible yet, don't penalise
-    if (i < 2) overload = 1;
-    const nutFactor = nutritionFactorByWeek?.get(k) ?? 1;
-    const gain = weeklyMax * consistency * overload * nutFactor;
+    activeWeeks++;
+    totalSetsSum += sets;
+
+    const yearIdx = Math.min(3, Math.floor(i / 52));
+    const weeklyMax = (refKg * rates[yearIdx] * sexFactor * ageFactor * 12) / 52;
+    potential += weeklyMax;
+
+    // 1. Strength volume & frequency (36+ hard sets/wk + 3+ days = full stimulus)
+    const setScore = Math.min(1, sets / 36);
+    const dayScore = Math.min(1, nDays / 3);
+    const volumeFactor = Math.max(0.25, Math.min(1, 0.65 * setScore + 0.35 * dayScore));
+
+    // 2. Progressive overload (PR within last 4 weeks; first 2 active weeks not penalized)
+    let overloadFactor = 0.7;
+    for (let j = 0; j < 4; j++) if (prWeeks.has(k - j * WEEK)) overloadFactor = 1;
+    if (activeWeeks <= 2) overloadFactor = 1;
+    if (overloadFactor < 1) noPrWeeksCount++;
+
+    // 3. Protein adequacy (ONLY if >= 3 complete food days logged this week)
+    const nut = nutritionByWeek.get(k);
+    let proteinFactor: number | null = null;
+    if (nut && nut.days >= 3) {
+      foodWeeksUsed++;
+      const gPerKg = nut.avgProtein / Math.min(weightKg, 95);
+      proteinSumGPerKg += gPerKg;
+      proteinWeeksCount++;
+      proteinFactor = Math.max(0.55, Math.min(1, 0.55 + 0.45 * ((gPerKg - 0.8) / 0.8)));
+    }
+
+    // 4. Energy balance (Priority A: smoothed weight trend slope; Priority B: food kcal vs TDEE)
+    let energyFactor: number | null = null;
+    if (hasWeightTrend) {
+      const wEnd = trendAtMs(k + WEEK);
+      const wStart = trendAtMs(k - WEEK); // 2-week centered window for smooth slope
+      if (wEnd != null && wStart != null && wStart > 0) {
+        const weeklyPct = ((wEnd - wStart) / wStart) / 2; // per week
+        weightTrendWeeksUsed++;
+        if (weeklyPct >= 0.0005) energyFactor = 1;
+        else if (weeklyPct >= -0.0025) energyFactor = 0.82;
+        else if (weeklyPct >= -0.0075) energyFactor = 0.58;
+        else energyFactor = 0.35;
+        if (energyFactor < 0.95) {
+          deficitSlopeSum += weeklyPct * 100;
+          deficitSlopeWeeks++;
+        }
+      }
+    }
+    if (energyFactor == null && nut && nut.days >= 3 && tdeeKcal > 0) {
+      const diff = nut.avgKcal - tdeeKcal;
+      if (diff >= -50) energyFactor = 1;
+      else if (diff >= -300) energyFactor = 0.82;
+      else if (diff >= -600) energyFactor = 0.58;
+      else energyFactor = 0.35;
+      if (energyFactor < 0.95) {
+        deficitKcalSum += diff;
+        deficitKcalWeeks++;
+      }
+    }
+
+    const pMult = proteinFactor ?? 1;
+    const eMult = energyFactor ?? 1;
+    const gain = weeklyMax * volumeFactor * overloadFactor * pMult * eMult;
     total += gain;
     entry.gain = gain;
     if (k >= now) thisWeek = gain;
+
+    // Counterfactual attribution: how much more would you have gained if ONLY this factor were 1.0?
+    if (volumeFactor < 0.95) rawMissVolume += gain * (1 / volumeFactor - 1);
+    if (overloadFactor < 0.95) rawMissOverload += gain * (1 / overloadFactor - 1);
+    if (proteinFactor != null && proteinFactor < 0.95) rawMissProtein += gain * (1 / proteinFactor - 1);
+    if (energyFactor != null && energyFactor < 0.95) rawMissEnergy += gain * (1 / energyFactor - 1);
   }
-  return { total, low: total * 0.6, high: total * 1.15, thisWeek, byWeek, maxMonthly: yearRates[0] * sexFactor * ageFactor };
+
+  // Tier 4 check: >= 2 direct body-fat measurements (tape/manual/photo) at least 28 days apart
+  const measuredBf = bodyLogsAsc.filter((l) => l.body_fat != null);
+  const hasTier4 =
+    measuredBf.length >= 2 &&
+    trend.length >= 2 &&
+    new Date(measuredBf[measuredBf.length - 1].date).getTime() - new Date(measuredBf[0].date).getTime() >= 28 * 864e5;
+
+  let tier: MuscleTier = 1;
+  let tierLabel = 'Modelled';
+  let errorPct = 40;
+  let nextUpgrade: string | null = 'Log your weight over 2+ weeks or log food to improve accuracy.';
+
+  if (hasTier4) {
+    tier = 4;
+    tierLabel = 'Measured';
+    errorPct = 15;
+    nextUpgrade = null;
+    const b0 = measuredBf[0];
+    const b1 = measuredBf[measuredBf.length - 1];
+    const w0 = b0.weight_kg ?? trendAtMs(new Date(b0.date).getTime()) ?? weightKg;
+    const w1 = b1.weight_kg ?? trendAtMs(new Date(b1.date).getTime()) ?? weightKg;
+    const directDelta = w1 * (1 - b1.body_fat! / 100) - w0 * (1 - b0.body_fat! / 100);
+    // Sanity-clamp direct lean-mass delta against biological bounds to filter water/tape noise
+    const clampedDirect = Math.max(Math.min(0, total * 0.25), Math.min(total * 1.45, directDelta));
+    total = Math.max(0, 0.65 * clampedDirect + 0.35 * total);
+  } else if (weightTrendWeeksUsed > 0 && foodWeeksUsed > 0) {
+    tier = 3;
+    tierLabel = 'Good est.';
+    errorPct = 20;
+    nextUpgrade = 'Take a tape measurement once a month to unlock Measured (Tier 4).';
+  } else if (weightTrendWeeksUsed > 0 || foodWeeksUsed > 0) {
+    tier = 2;
+    tierLabel = 'Estimated';
+    errorPct = foodWeeksUsed > 0 ? 25 : 30;
+    nextUpgrade = foodWeeksUsed > 0
+      ? 'Log your weight over 2+ weeks to reach Tier 3 accuracy.'
+      : 'Log food for 3+ days/week so protein intake is factored in (Tier 3).';
+  }
+
+  // Normalize counterfactual limiters so they sum cleanly to <= (potential - total)
+  const totalMissed = Math.max(0, potential - total);
+  const rawSum = rawMissVolume + rawMissOverload + rawMissProtein + rawMissEnergy;
+  const scale = rawSum > 0 ? Math.min(1, totalMissed / rawSum) : 0;
+
+  const limiters: MuscleLimiter[] = [];
+  const avgSets = activeWeeks > 0 ? Math.round(totalSetsSum / activeWeeks) : 0;
+  if (rawMissVolume * scale >= 0.02) {
+    limiters.push({
+      key: 'volume',
+      label: 'Lower lifting volume',
+      detail: `Averaging ~${avgSets} hard strength sets/week (optimal is ~30–36+ across 3+ days)`,
+      missedKg: rawMissVolume * scale,
+      tip: 'Add 1–2 extra working sets per exercise or an extra lifting day.',
+    });
+  }
+  if (rawMissOverload * scale >= 0.02) {
+    limiters.push({
+      key: 'overload',
+      label: 'Stalled progressive overload',
+      detail: `${noPrWeeksCount} of ${activeWeeks} active weeks had no recent PRs in the prior 4 weeks`,
+      missedKg: rawMissOverload * scale,
+      tip: 'Aim to add +1 rep or +1–2.5 kg on key lifts every couple of weeks.',
+    });
+  }
+  if (rawMissProtein * scale >= 0.02 && proteinWeeksCount > 0) {
+    const avgGPerKg = proteinSumGPerKg / proteinWeeksCount;
+    limiters.push({
+      key: 'protein',
+      label: 'Low protein intake',
+      detail: `Averaged ${avgGPerKg.toFixed(1)} g/kg vs 1.6 g/kg target on logged food weeks`,
+      missedKg: rawMissProtein * scale,
+      tip: `Aim for ~${Math.round(targetProteinG)}g protein/day on training and rest days.`,
+    });
+  }
+  if (rawMissEnergy * scale >= 0.02 && (deficitSlopeWeeks > 0 || deficitKcalWeeks > 0)) {
+    const detail = deficitSlopeWeeks > 0
+      ? `Weight trend averaged ${(deficitSlopeSum / deficitSlopeWeeks).toFixed(2)}%/week (calorie deficit slows muscle growth)`
+      : `Averaged ${Math.round(deficitKcalSum / deficitKcalWeeks)} kcal/day below maintenance on logged weeks`;
+    limiters.push({
+      key: 'energy',
+      label: 'Calorie deficit',
+      detail,
+      missedKg: rawMissEnergy * scale,
+      tip: 'Normal during fat loss — eat at maintenance or a slight +150–250 kcal surplus to maximize muscle gain.',
+    });
+  }
+  limiters.sort((a, b) => b.missedKg - a.missedKg);
+
+  const capturedPct = potential > 0 ? Math.min(100, Math.round((total / potential) * 100)) : 100;
+  const low = Math.max(0, total * (1 - errorPct / 100));
+  const high = total * (1 + (errorPct * 0.6) / 100);
+
+  return {
+    total, potential, capturedPct, low, high, thisWeek, byWeek, maxMonthly,
+    tier, tierLabel, errorPct, nextUpgrade, limiters, strengthWeeks: activeWeeks,
+  };
 }
 
 /** Modelled muscle total as of `date`: a week's gain is credited per training day done by then. */

@@ -5,11 +5,11 @@ import { ExercisePicker, usePickerOpen } from '../components/ExercisePicker';
 import { Stepper } from '../components/Stepper';
 import { Button, Card, cx, Empty, Page, Sheet } from '../components/ui';
 import { setActive } from '../lib/db';
+import { fieldsForType } from '../lib/exerciseFields';
 import { useActive, useExercises, useSettings, useWorkouts } from '../lib/hooks';
 import { restTimer } from '../lib/restTimer';
-import { fieldsForType } from '../lib/exerciseFields';
 import { fmtClock, fmtSession, lastSession, overloadHint } from '../lib/stats';
-import { discardWorkout, emptySet, finishWorkout, prefillSets } from '../lib/workout';
+import { discardWorkout, emptySet, finishWorkout, prefillNextSet } from '../lib/workout';
 import type { ActiveWorkout, Exercise, WorkoutRow, WorkoutSet } from '../types';
 
 export default function Workout() {
@@ -58,8 +58,18 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
   const updateEx = (i: number, fn: (sets: WorkoutSet[]) => WorkoutSet[]) =>
     update({ ...w, exercises: w.exercises.map((e, j) => (j === i ? { ...e, sets: fn(e.sets) } : e)) });
 
+  // Start each newly added exercise with 1 clean set (pre-filled from last session if any)
   const addExercises = (ids: string[]) =>
-    update({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: prefillSets(id, null, history, ex.get(id).type) }))] });
+    update({
+      ...w,
+      exercises: [
+        ...w.exercises,
+        ...ids.map((id) => ({
+          exerciseId: id,
+          sets: [prefillNextSet(id, [], history, ex.get(id).type)],
+        })),
+      ],
+    });
 
   const move = (i: number, d: -1 | 1) => {
     const arr = [...w.exercises];
@@ -108,6 +118,7 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
             key={`${we.exerciseId}-${i}`}
             exercise={ex.get(we.exerciseId)}
             sets={we.sets}
+            targetSets={we.targetSets}
             history={history}
             unit={settings.unit}
             restSeconds={settings.rest_seconds}
@@ -132,8 +143,8 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
       <Sheet open={confirmFinish} onClose={() => setConfirmFinish(false)} title="Finish workout?">
         <p className="text-muted">
           {doneSets < totalSets
-            ? `${totalSets - doneSets} set(s) not ticked will be skipped. Only completed sets are saved.`
-            : 'Great session! Everything is ticked off.'}
+            ? `${totalSets - doneSets} set(s) not marked done will be skipped. Only completed sets are saved.`
+            : `All ${doneSets} set${doneSets === 1 ? '' : 's'} marked done. Ready to save?`}
         </p>
         <div className="mt-5 flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={() => setConfirmFinish(false)}>Keep going</Button>
@@ -141,9 +152,13 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
         </div>
       </Sheet>
 
-      <Sheet open={confirmDiscard} onClose={() => setConfirmDiscard(false)} title="Discard workout?">
+      <Sheet open={confirmDiscard} onClose={() => setConfirmDiscard(false)} title={w.editing_finished_at ? 'Cancel editing?' : 'Discard workout?'}>
         <p className="text-muted">
-          {w.editing_finished_at ? 'Your changes will be thrown away. The original workout stays as it was.' : doneSets === 0 ? 'No sets are ticked yet, so there is nothing to save.' : 'All sets from this session will be lost.'}
+          {w.editing_finished_at
+            ? 'Your changes will be thrown away. The original workout stays as it was.'
+            : doneSets === 0
+              ? 'No sets are marked done yet, so there is nothing to save.'
+              : 'All sets from this session will be lost.'}
         </p>
         <div className="mt-5 flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={() => setConfirmDiscard(false)}>Cancel</Button>
@@ -157,10 +172,11 @@ function WorkoutEditor({ w, setW }: { w: ActiveWorkout; setW: (w: ActiveWorkout)
 }
 
 function ExerciseCard({
-  exercise, sets, history, unit, restSeconds, onSets, onMove, onRemove, first, last,
+  exercise, sets, targetSets, history, unit, restSeconds, onSets, onMove, onRemove, first, last,
 }: {
   exercise: Exercise;
   sets: WorkoutSet[];
+  targetSets?: number;
   history: WorkoutRow[];
   unit: 'kg' | 'lb';
   restSeconds: number;
@@ -180,8 +196,10 @@ function ExerciseCard({
     fields.length === 1 ? 'grid-cols-[28px_1fr_40px]'
     : fields.length === 3 ? 'grid-cols-[24px_1fr_1fr_1fr_36px] gap-1.5'
     : 'grid-cols-[28px_1fr_1fr_40px] gap-2';
-  const allDone = sets.length > 0 && sets.every((s) => s.done);
   const navigate = useNavigate();
+
+  const workingDone = sets.filter((s) => s.done && !s.warmup).length;
+  const targetHit = targetSets != null && workingDone >= targetSets;
 
   const setField = (i: number, patch: Partial<WorkoutSet>) => onSets((ss) => ss.map((s, j) => (j === i ? { ...s, ...patch } : s)));
 
@@ -200,7 +218,6 @@ function ExerciseCard({
         }
       }
       const merged = { ...s, ...patch };
-      // ensure at least required fields (or any field) have a value before marking done
       const reqs = fields.filter((f) => f.required);
       const ok = reqs.length ? reqs.every((f) => f.toDisplay(merged, unit) != null) : fields.some((f) => f.toDisplay(merged, unit) != null);
       if (!ok) return;
@@ -218,14 +235,18 @@ function ExerciseCard({
     : 'First time — find a weight you can do with good form';
 
   return (
-    <Card className={cx('p-3', allDone && 'border-accent/40')}>
+    <Card className="p-3">
       <div className="flex items-start gap-2">
         <Link to={`/exercises/${exercise.id}`} className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 font-semibold text-accent">
             <span className="truncate">{exercise.name}</span>
             <Info size={15} className="shrink-0 opacity-70" />
+            {targetHit && <span className="shrink-0 rounded-full bg-accent-dim px-2 py-0.5 text-[10px] font-bold text-accent">✓ {workingDone}/{targetSets}</span>}
           </div>
-          <div className="truncate text-xs text-muted">{prev ? `Last: ${fmtSession(prev, unit, t)}` : firstTimeHint}</div>
+          <div className="truncate text-xs text-muted">
+            {targetSets && !targetHit ? `Target: ${targetSets} sets · ` : ''}
+            {prev ? `Last: ${fmtSession(prev, unit, t)}` : firstTimeHint}
+          </div>
         </Link>
         <button onClick={() => setMenu(true)} className="-mr-1 rounded-full p-1.5 text-muted active:bg-card2" aria-label="Exercise options">
           <MoreVertical size={20} />
@@ -243,7 +264,7 @@ function ExerciseCard({
         {fields.map((f) => (
           <div key={f.key} className="truncate text-center">{f.label(unit)}</div>
         ))}
-        <div />
+        <div className="text-center">Done</div>
       </div>
 
       <div className="mt-1 space-y-1.5">
@@ -251,10 +272,10 @@ function ExerciseCard({
           const prevSet = prev?.sets.filter((x) => !x.warmup)[i];
           const workingIdx = sets.slice(0, i + 1).filter((x) => !x.warmup).length;
           return (
-            <div key={i} className={cx('grid items-center gap-2 rounded-xl', gridCols, s.done && 'bg-accent-dim')}>
+            <div key={i} className={cx('grid items-center gap-2 rounded-xl', gridCols)}>
               <button
                 onClick={() => setField(i, { warmup: !s.warmup })}
-                className={cx('h-10 text-center text-sm font-bold', s.warmup ? 'text-yellow-400' : 'text-muted')}
+                className={cx('h-10 text-center text-sm font-bold', s.warmup ? 'text-amber-400' : s.done ? 'text-white' : 'text-muted')}
                 title="Tap to toggle warm-up"
               >
                 {s.warmup ? 'W' : workingIdx}
@@ -272,17 +293,23 @@ function ExerciseCard({
               ))}
               <button
                 onClick={() => toggleDone(i)}
-                className={cx('flex h-10 items-center justify-center rounded-xl transition', compact ? 'w-9' : 'w-10', s.done ? 'bg-accent text-black' : 'bg-card2 text-muted')}
+                className={cx(
+                  'flex h-10 items-center justify-center rounded-xl border transition',
+                  compact ? 'w-9' : 'w-10',
+                  s.done
+                    ? 'border-accent bg-accent text-black'
+                    : 'border-zinc-500/70 bg-card2 text-zinc-400 active:border-accent',
+                )}
                 aria-label={s.done ? 'Mark set not done' : 'Complete set'}
               >
-                <Check size={compact ? 18 : 20} strokeWidth={3} />
+                <Check size={compact ? 17 : 19} strokeWidth={3} />
               </button>
             </div>
           );
         })}
       </div>
 
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2.5 flex gap-2">
         <Button
           variant="ghost"
           size="sm"
@@ -291,7 +318,7 @@ function ExerciseCard({
         >
           <Plus size={16} /> Add set
         </Button>
-        {sets.length > 0 && (
+        {sets.length > 1 && (
           <Button variant="ghost" size="sm" className="bg-card2/60" onClick={() => onSets((ss) => ss.slice(0, -1))} aria-label="Remove last set">
             <X size={16} /> Set
           </Button>

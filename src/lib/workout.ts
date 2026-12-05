@@ -11,27 +11,48 @@ export const emptySet = (): WorkoutSet => ({
   warmup: false, done: false,
 });
 
-const SINGLE_SET_TYPES = new Set<Exercise['type']>(['treadmill', 'cardio_machine', 'stairs', 'rowing', 'cardio_distance']);
-
-/** Pre-fill sets from the last time you did this exercise (scaled down after a long break). */
-export function prefillSets(exerciseId: string, count: number | null, history: WorkoutRow[], type?: Exercise['type']): WorkoutSet[] {
+/** Pre-fill the next set's input row from the last logged set today, or from your previous workout (scaled down after a long break). */
+export function prefillNextSet(
+  exerciseId: string,
+  loggedSets: WorkoutSet[],
+  history: WorkoutRow[],
+  type?: Exercise['type'],
+): WorkoutSet {
+  const prevWorkingToday = [...loggedSets].reverse().find((s) => !s.warmup) ?? loggedSets[loggedSets.length - 1];
+  if (prevWorkingToday) {
+    return {
+      weight: prevWorkingToday.weight,
+      reps: prevWorkingToday.reps,
+      duration: prevWorkingToday.duration,
+      distance: prevWorkingToday.distance ?? null,
+      speed: prevWorkingToday.speed ?? null,
+      incline: prevWorkingToday.incline ?? null,
+      resistance: prevWorkingToday.resistance ?? null,
+      height: prevWorkingToday.height ?? null,
+      warmup: false,
+      done: false,
+    };
+  }
   const last = lastSession(history, exerciseId);
-  const longBreak = history.length > 0 && daysSince(history[0].started_at) >= WELCOME_BACK_DAYS;
-  const defaultCount = type && SINGLE_SET_TYPES.has(type) ? 1 : 3;
-  if (!last) return Array.from({ length: count ?? defaultCount }, emptySet);
+  if (!last) return emptySet();
   const working = last.sets.filter((s) => !s.warmup);
   const src = working.length ? working : last.sets;
-  const n = count ?? src.length;
-  return Array.from({ length: n }, (_, i) => {
-    const s = src[Math.min(i, src.length - 1)];
-    const weight = s.weight != null && longBreak && type !== 'assisted' ? roundTo(s.weight * WELCOME_BACK_FACTOR, 1.25) : s.weight;
-    return {
-      weight, reps: s.reps, duration: s.duration,
-      distance: s.distance ?? null, speed: s.speed ?? null, incline: s.incline ?? null,
-      resistance: s.resistance ?? null, height: s.height ?? null,
-      warmup: false, done: false,
-    };
-  });
+  const s = src[0];
+  if (!s) return emptySet();
+  const longBreak = history.length > 0 && daysSince(history[0].started_at) >= WELCOME_BACK_DAYS;
+  const weight = s.weight != null && longBreak && type !== 'assisted' ? roundTo(s.weight * WELCOME_BACK_FACTOR, 1.25) : s.weight;
+  return {
+    weight,
+    reps: s.reps,
+    duration: s.duration,
+    distance: s.distance ?? null,
+    speed: s.speed ?? null,
+    incline: s.incline ?? null,
+    resistance: s.resistance ?? null,
+    height: s.height ?? null,
+    warmup: false,
+    done: false,
+  };
 }
 
 export async function startWorkout(opts: { routine?: RoutineRow; repeat?: WorkoutRow; history: WorkoutRow[] }) {
@@ -50,7 +71,8 @@ export async function startWorkout(opts: { routine?: RoutineRow; repeat?: Workou
     started_at: now.toISOString(),
     exercises: (routine?.exercises ?? []).map((re) => ({
       exerciseId: re.exerciseId,
-      sets: prefillSets(re.exerciseId, re.sets, history),
+      sets: [prefillNextSet(re.exerciseId, [], history)],
+      targetSets: re.sets,
     })),
   };
   await setActive(w);

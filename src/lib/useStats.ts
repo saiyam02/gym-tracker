@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { computeBadges } from './badges';
-import { ageOf, bodyComposition, muscleModel, weightTrend, workoutCalories, type CalorieEstimate } from './body';
+import { ageOf, bodyComposition, muscleModel, weightTrend, workoutCalories, type CalorieEstimate, type WeeklyNutritionSummary } from './body';
 import { db } from './db';
 import { useExercises, useSettings, useWorkouts } from './hooks';
 import { computeDailyTargets, computeTdee, isCompleteFoodDay, sumMacros, useFoodDays } from './nutrition';
@@ -50,26 +50,6 @@ export function useStats() {
     }
     const totalKcal = [...calories.values()].reduce((a, c) => a + c.mid, 0);
 
-    // Protein adequacy factor per week (only active on weeks with >= 3 complete food days)
-    const proteinByWeek = new Map<number, number[]>();
-    for (const fd of foodDays) {
-      if (!isCompleteFoodDay(fd)) continue;
-      const wk = weekStart(fd.id + 'T12:00:00').getTime();
-      if (!proteinByWeek.has(wk)) proteinByWeek.set(wk, []);
-      proteinByWeek.get(wk)!.push(sumMacros(fd.entries).protein);
-    }
-    const nutFactorByWeek = new Map<number, number>();
-    const targetP = Math.min(currentWeightKg, 95) * 1.6;
-    for (const [wk, vals] of proteinByWeek) {
-      if (vals.length < 3) continue;
-      const avgP = vals.reduce((a, b) => a + b, 0) / vals.length;
-      // 1.0 at >= 1.6g/kg, scaling gently down to 0.72 if protein is very low
-      nutFactorByWeek.set(wk, Math.min(1.05, Math.max(0.72, 0.7 + 0.3 * (avgP / targetP))));
-    }
-
-    const muscle = muscleModel(list, prsByWorkout, settings.sex ?? 'male', ageOf(settings), nutFactorByWeek);
-    const comp = bodyComposition(bodyLogs, settings, muscle);
-
     // 14-day average daily workout burn (for rest-vs-workout TDEE separation)
     const twoWeeksAgo = Date.now() - 14 * 864e5;
     const avgDailyWorkoutKcal =
@@ -82,6 +62,37 @@ export function useStats() {
       weightKg: currentWeightKg,
       avgDailyWorkoutKcal,
     });
+
+    // Weekly nutrition averages (only from complete food days)
+    const nutBuckets = new Map<number, { protein: number; kcal: number; days: number }>();
+    for (const fd of foodDays) {
+      if (!isCompleteFoodDay(fd)) continue;
+      const wk = weekStart(fd.id + 'T12:00:00').getTime();
+      const m = sumMacros(fd.entries);
+      const cur = nutBuckets.get(wk) ?? { protein: 0, kcal: 0, days: 0 };
+      cur.protein += m.protein;
+      cur.kcal += m.kcal;
+      cur.days += 1;
+      nutBuckets.set(wk, cur);
+    }
+    const nutritionByWeek = new Map<number, WeeklyNutritionSummary>();
+    for (const [wk, b] of nutBuckets) {
+      nutritionByWeek.set(wk, { avgProtein: b.protein / b.days, avgKcal: b.kcal / b.days, days: b.days });
+    }
+
+    const muscle = muscleModel({
+      workoutsDesc: list,
+      prsByWorkout,
+      getExercise: ex.get,
+      sex: settings.sex ?? 'male',
+      age: ageOf(settings),
+      weightKg: currentWeightKg,
+      experience: settings.experience ?? 'beginner',
+      bodyLogsAsc: bodyLogs,
+      nutritionByWeek,
+      tdeeKcal: tdee.totalTdee,
+    });
+    const comp = bodyComposition(bodyLogs, settings, muscle);
 
     const targetsForDay = (dk: string) =>
       computeDailyTargets({

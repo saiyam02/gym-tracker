@@ -224,3 +224,7 @@ end $$;
 grant select, insert, update, delete on
   public.food_days, public.custom_foods, public.saved_meals
   to authenticated;
+
+-- 005_experience.sql
+alter table public.settings
+  add column if not exists experience text;

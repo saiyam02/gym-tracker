@@ -63,6 +63,7 @@ export interface SyncFields {
 export type Sex = 'male' | 'female';
 export type Ethnicity = 'south_asian' | 'east_asian' | 'southeast_asian' | 'white' | 'black' | 'hispanic' | 'middle_eastern' | 'other';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'active';
+export type TrainingExperience = 'beginner' | 'intermediate' | 'advanced';
 export type NutritionGoal = 'cut' | 'recomp' | 'bulk' | 'custom';
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 
@@ -76,6 +77,7 @@ export interface SettingsRow extends SyncFields {
   height_cm?: number | null;
   ethnicity?: Ethnicity | null;
   activity?: Activity | null;
+  experience?: TrainingExperience | null;
   // nutrition preferences
   nutrition_goal?: NutritionGoal | null;
   eat_back_workout_kcal?: boolean | null;
@@ -137,6 +139,8 @@ export interface WorkoutSet {
 export interface WorkoutExercise {
   exerciseId: string;
   sets: WorkoutSet[];
+  /** Optional planned set count when started from a routine. */
+  targetSets?: number;
 }
 
 export interface WorkoutRow extends SyncFields {

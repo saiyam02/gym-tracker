@@ -1,4 +1,4 @@
-import { ChevronRight, Flame, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
+import { ArrowRight, ChevronRight, Flame, Lock, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Heatmap } from '../components/Heatmap';
 import { Button, Card, Page, SectionTitle } from '../components/ui';
@@ -111,7 +111,7 @@ export default function Home() {
         <div className="flex-1">
           <div className="flex items-baseline justify-between">
             <span className="text-lg font-bold tabular-nums">{todayFood.kcal.toLocaleString()} <span className="text-xs font-normal text-muted">/ {todayTargets.kcal.toLocaleString()} kcal</span></span>
-            <span className="text-xs font-semibold text-accent tabular-nums">{Math.round(todayFood.protein)} / {todayTargets.protein}g P</span>
+            <span className="text-xs font-semibold text-accent tabular-nums">{Math.round(todayFood.protein)} / {todayTargets.protein}g protein</span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-card2">
             <div className="h-full bg-accent transition-all" style={{ width: `${Math.min(100, (todayFood.kcal / Math.max(1, todayTargets.kcal)) * 100)}%` }} />
@@ -128,13 +128,41 @@ export default function Home() {
           <div><div className="text-xs text-muted">📉 Fat</div><div className={`text-lg font-bold ${comp && comp.fatLost > 0 ? 'text-accent' : ''}`}>{comp ? `${comp.fatLost >= 0 ? '−' : '+'}${round(toDisplay(Math.abs(comp.fatLost), settings.unit)!, 1)}` : '—'}</div><div className="text-[11px] text-muted">{settings.unit} (est.)</div></div>
         </Card>
       ) : (
-        <Card onClick={() => nav('/body')} className="flex items-center gap-3">
-          <div className="text-3xl">📏</div>
-          <div className="flex-1">
-            <div className="font-semibold">{profileComplete(settings) ? 'Log your weight' : 'Set up your body profile'}</div>
-            <div className="text-sm text-muted">Unlock calories burned, estimated muscle gained & fat lost</div>
+        <Card className="border-accent/40 bg-gradient-to-br from-accent/12 via-card to-card">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-base font-bold">
+                {profileComplete(settings) ? 'See your real body progress' : 'Unlock your body stats'}
+              </div>
+              <p className="mt-0.5 text-xs text-muted">
+                {profileComplete(settings)
+                  ? 'Add your current weight once to start tracking calories burned, muscle gained & fat lost.'
+                  : 'Takes 30 seconds — unlocks accurate workout calories, muscle & fat estimates.'}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent">
+              {profileComplete(settings) ? '10 sec' : '30 sec'}
+            </span>
           </div>
-          <ChevronRight className="text-muted" />
+
+          <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-line/70 bg-bg/60 p-2.5 text-center">
+            <div>
+              <div className="text-[11px] text-muted">🔥 Burned</div>
+              <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-muted/80"><Lock size={11} /> kcal</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-muted">💪 Muscle</div>
+              <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-muted/80"><Lock size={11} /> {settings.unit}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-muted">📉 Fat lost</div>
+              <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-muted/80"><Lock size={11} /> {settings.unit}</div>
+            </div>
+          </div>
+
+          <Button className="mt-3 w-full" onClick={() => nav('/body')}>
+            {profileComplete(settings) ? 'Log my weight' : 'Set up body profile'} <ArrowRight size={16} />
+          </Button>
         </Card>
       )}
 

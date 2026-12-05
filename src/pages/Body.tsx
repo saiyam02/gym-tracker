@@ -59,7 +59,13 @@ export default function Body() {
       <SectionTitle>Since you started</SectionTitle>
       <div className="grid grid-cols-2 gap-2">
         <Metric emoji="🔥" label="Burned in training" value={`${Math.round(totalKcal).toLocaleString()} kcal`} sub={`≈ ${round(totalKcal / KCAL_PER_KG_FAT, 2)} kg fat-equivalent`} onInfo={() => setInfo('kcal')} />
-        <Metric emoji="💪" label="Muscle gained (est.)" value={`+${round(toDisplay(muscle.total, unit)!, 2)} ${unit}`} sub={`range ${round(toDisplay(muscle.low, unit)!, 1)}–${round(toDisplay(muscle.high, unit)!, 1)} ${unit}`} onInfo={() => setInfo('muscle')} />
+        <Metric
+          emoji="💪"
+          label={`Muscle gained (${muscle.tier === 4 ? 'measured' : 'est.'})`}
+          value={`+${round(toDisplay(muscle.total, unit)!, 2)} ${unit}`}
+          sub={`Tier ${muscle.tier} (±${muscle.errorPct}%) · ${round(toDisplay(muscle.low, unit)!, 1)}–${round(toDisplay(muscle.high, unit)!, 1)} ${unit}`}
+          onInfo={() => setInfo('muscle')}
+        />
         <Metric
           emoji="📉" label="Fat lost (est.)"
           value={comp ? signed(-comp.fatLost) : '—'}
@@ -78,10 +84,61 @@ export default function Body() {
       <Card className="mt-2 flex items-center gap-3 text-sm">
         <Flame className="shrink-0 text-orange-400" />
         <div className="flex-1">
-          <div>Last 7 days: <b>{Math.round(weekKcal).toLocaleString()} kcal</b> burned · <b>+{round(toDisplay(muscle.thisWeek, unit)! * 1000, 0)} g</b> muscle this week (est.)</div>
-          {muscle.thisWeek === 0 && workouts.length > 0 && <div className="text-xs text-muted">Train this week to keep the muscle number growing 💪</div>}
+          <div>Last 7 days: <b>{Math.round(weekKcal).toLocaleString()} kcal</b> burned · <b>+{round(toDisplay(muscle.thisWeek, unit)! * 1000, 0)} g</b> muscle this week ({muscle.tier === 4 ? 'measured' : 'est.'})</div>
+          {muscle.thisWeek === 0 && workouts.length > 0 && <div className="text-xs text-muted">Log a strength workout this week to keep muscle growing 💪</div>}
         </div>
       </Card>
+
+      {/* Muscle potential & what held you back */}
+      {muscle.potential >= 0.01 && (
+        <>
+          <SectionTitle right={<button onClick={() => setInfo('muscle')} className="text-xs text-accent">Tier {muscle.tier} · {muscle.tierLabel}</button>}>
+            Muscle potential
+          </SectionTitle>
+          <Card className="space-y-3">
+            <div>
+              <div className="flex items-baseline justify-between text-sm">
+                <span>
+                  Gained <b className="text-accent">+{round(toDisplay(muscle.total, unit)!, 2)} {unit}</b>{' '}
+                  <span className="text-muted">of +{round(toDisplay(muscle.potential, unit)!, 2)} {unit} potential</span>
+                </span>
+                <span className="text-xs font-semibold tabular-nums text-accent">{muscle.capturedPct}%</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-card2">
+                <div className="h-full bg-accent transition-all" style={{ width: `${Math.min(100, muscle.capturedPct)}%` }} />
+              </div>
+            </div>
+
+            {muscle.limiters.length > 0 ? (
+              <div className="space-y-2 pt-1">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted">What held you back</div>
+                {muscle.limiters.map((lim) => (
+                  <div key={lim.key} className="rounded-xl border border-line/80 bg-card2/70 p-2.5">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-semibold">{lim.label}</span>
+                      <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold text-orange-300 tabular-nums">
+                        −{round(toDisplay(lim.missedKg, unit)!, 2)} {unit} missed
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted">{lim.detail}</p>
+                    <p className="mt-1 text-xs text-white/85">→ {lim.tip}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-accent/30 bg-accent-dim px-3 py-2 text-xs text-white/90">
+                You're capturing <b>{muscle.capturedPct}%</b> of your realistic natural potential — keep pushing!
+              </div>
+            )}
+
+            {muscle.nextUpgrade && (
+              <p className="border-t border-line/70 pt-2 text-[11px] text-muted">
+                <b>Tighter accuracy:</b> {muscle.nextUpgrade}
+              </p>
+            )}
+          </Card>
+        </>
+      )}
 
       {/* Weight chart */}
       {comp && comp.trend.length > 0 && (
@@ -200,7 +257,7 @@ export default function Body() {
       </Sheet>
 
       <Sheet open={!!info} onClose={() => setInfo(null)} title="How is this calculated?">
-        <div className="space-y-3 text-sm leading-relaxed text-white/85">{info && INFO[info]({ maxMonthly: muscle.maxMonthly, unit })}</div>
+        <div className="space-y-3 text-sm leading-relaxed text-white/85">{info && INFO[info]({ maxMonthly: muscle.maxMonthly, unit, tier: muscle.tier, tierLabel: muscle.tierLabel, errorPct: muscle.errorPct })}</div>
       </Sheet>
     </Page>
   );
@@ -228,7 +285,7 @@ function PhotoTile({ log, label, small }: { log: BodyLogRow; label?: string; sma
   );
 }
 
-const INFO: Record<'kcal' | 'muscle' | 'fat' | 'bf', (p: { maxMonthly: number; unit: string }) => ReactNode> = {
+const INFO: Record<'kcal' | 'muscle' | 'fat' | 'bf', (p: { maxMonthly: number; unit: string; tier: number; tierLabel: string; errorPct: number }) => ReactNode> = {
   kcal: () => (
     <>
       <p><b>Active calories</b> per workout = (MET − 1) × body weight × hours, using values from the <i>2024 Compendium of Physical Activities</i>.</p>
@@ -237,12 +294,17 @@ const INFO: Record<'kcal' | 'muscle' | 'fat' | 'bf', (p: { maxMonthly: number; u
       <p className="text-muted">Accuracy: about ±20%, the same as most fitness watches for weight training. "Fat-equivalent" = kcal ÷ 7,700 (the energy in 1 kg of body fat). Actual fat loss also depends on what you eat.</p>
     </>
   ),
-  muscle: ({ maxMonthly, unit }) => (
+  muscle: ({ maxMonthly, unit, tier, tierLabel, errorPct }) => (
     <>
-      <p>Muscle can't be measured from workouts, so this is a <b>research-based model</b> (Aragon / McDonald natural gain rates).</p>
-      <p>Your realistic max in year 1 is about <b>{round(maxMonthly, 2)} kg/month</b>{unit === 'lb' ? ` (${round(maxMonthly * 2.2, 1)} lb)` : ''}, roughly halving each following year.</p>
-      <p>Each week you earn a share of that max:<br />• <b>Consistency</b>: training days ÷ 3<br />• <b>Progressive overload</b>: full credit if you set a PR in the last 4 weeks, 70% otherwise<br />• Breaks over 3 weeks slowly reduce the total</p>
-      <p className="text-muted">The range shows uncertainty: protein, sleep, calories and genetics matter a lot. The number can never exceed what's naturally realistic.</p>
+      <p>You're currently on <b>Tier {tier} ({tierLabel}, ±{errorPct}%)</b>.</p>
+      <p>Your realistic natural ceiling is about <b>{round(maxMonthly, 2)} kg/month</b>{unit === 'lb' ? ` (${round(maxMonthly * 2.2, 1)} lb)` : ''}, scaled by your body weight, sex, age, and lifting experience (Aragon / McDonald rates).</p>
+      <p><b>How each tier works:</b><br />
+        • <b>Tier 1 (±40%):</b> Strength sets (cardio excluded) + progressive overload (PRs)<br />
+        • <b>Tier 2 (±25–30%):</b> + Weight trend <i>or</i> food logs (protein & calories)<br />
+        • <b>Tier 3 (±20%):</b> + Both weight trend & food logs<br />
+        • <b>Tier 4 (±15%):</b> + 2+ tape/body-fat measurements (≥4 wks apart) blending actual lean-mass change
+      </p>
+      <p className="text-muted">"What held you back" only flags factors you actually logged — it never penalizes protein or calories unless you tracked them.</p>
     </>
   ),
   fat: () => (

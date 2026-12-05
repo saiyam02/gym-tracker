@@ -4,14 +4,16 @@ import { useSyncExternalStore } from 'react';
 interface RestState {
   endAt: number | null;
   total: number;
+  tipIndex: number;
 }
 
 const KEY = 'rest-timer';
 let state: RestState = (() => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '') as RestState;
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<RestState>;
+    return { endAt: parsed.endAt ?? null, total: parsed.total ?? 0, tipIndex: parsed.tipIndex ?? 0 };
   } catch {
-    return { endAt: null, total: 0 };
+    return { endAt: null, total: 0, tipIndex: 0 };
   }
 })();
 const listeners = new Set<() => void>();
@@ -23,15 +25,15 @@ const set = (s: RestState) => {
 
 export const restTimer = {
   start(seconds: number) {
-    set({ endAt: Date.now() + seconds * 1000, total: seconds });
+    set({ endAt: Date.now() + seconds * 1000, total: seconds, tipIndex: (state.tipIndex + 1) % 1000 });
   },
   add(seconds: number) {
     if (!state.endAt) return;
     const endAt = Math.max(Date.now(), state.endAt + seconds * 1000);
-    set({ endAt, total: Math.max(1, state.total + seconds) });
+    set({ endAt, total: Math.max(1, state.total + seconds), tipIndex: state.tipIndex });
   },
   stop() {
-    set({ endAt: null, total: 0 });
+    set({ endAt: null, total: 0, tipIndex: state.tipIndex });
   },
 };
 

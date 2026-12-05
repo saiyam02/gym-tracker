@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Field } from './ExercisePicker';
 import { Button, Chip } from './ui';
-import { ACTIVITY_LABEL, ETHNICITY_LABEL } from '../lib/body';
+import { ACTIVITY_LABEL, ETHNICITY_LABEL, EXPERIENCE_LABEL } from '../lib/body';
 import { saveRow } from '../lib/db';
-import type { Activity, Ethnicity, SettingsRow, Sex } from '../types';
+import type { Activity, Ethnicity, SettingsRow, Sex, TrainingExperience } from '../types';
 
 /** Body profile form: sex, birth year, height, ethnicity, activity. */
 export function ProfileForm({ settings, onDone }: { settings: SettingsRow; onDone?: () => void }) {
@@ -16,13 +16,14 @@ export function ProfileForm({ settings, onDone }: { settings: SettingsRow; onDon
   const [inch, setInch] = useState(settings.height_cm && initFt != null ? String(Math.round((settings.height_cm - initFt * 30.48) / 2.54)) : '');
   const [ethnicity, setEthnicity] = useState<Ethnicity | null>(settings.ethnicity ?? null);
   const [activity, setActivity] = useState<Activity>(settings.activity ?? 'light');
+  const [experience, setExperience] = useState<TrainingExperience>(settings.experience ?? 'beginner');
 
   const heightCm = heightMode === 'cm' ? Number(cm) || null : ft ? Number(ft) * 30.48 + (Number(inch) || 0) * 2.54 : null;
   const year = Number(birthYear);
   const valid = sex && ethnicity && heightCm && heightCm > 100 && heightCm < 250 && year > 1920 && year < new Date().getFullYear() - 10;
 
   const save = async () => {
-    await saveRow<SettingsRow>('settings', { ...settings, id: 'settings', sex, birth_year: year, height_cm: Math.round(heightCm! * 10) / 10, ethnicity, activity });
+    await saveRow<SettingsRow>('settings', { ...settings, id: 'settings', sex, birth_year: year, height_cm: Math.round(heightCm! * 10) / 10, ethnicity, activity, experience });
     onDone?.();
   };
 
@@ -69,6 +70,15 @@ export function ProfileForm({ settings, onDone }: { settings: SettingsRow; onDon
           {(Object.keys(ACTIVITY_LABEL) as Activity[]).map((k) => (
             <button key={k} type="button" onClick={() => setActivity(k)} className={`block w-full rounded-xl border px-3 py-2 text-left text-sm ${activity === k ? 'border-accent bg-accent-dim' : 'border-line bg-card2'}`}>
               {ACTIVITY_LABEL[k]}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Lifting experience (calibrates realistic muscle-gain ceiling)">
+        <div className="space-y-1.5">
+          {(Object.keys(EXPERIENCE_LABEL) as TrainingExperience[]).map((k) => (
+            <button key={k} type="button" onClick={() => setExperience(k)} className={`block w-full rounded-xl border px-3 py-2 text-left text-sm ${experience === k ? 'border-accent bg-accent-dim' : 'border-line bg-card2'}`}>
+              {EXPERIENCE_LABEL[k]}
             </button>
           ))}
         </div>
