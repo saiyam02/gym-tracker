@@ -1,7 +1,8 @@
 import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, Flame, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { CalorieRing } from '../components/CalorieRing';
 import { AddFoodSheet, NutritionGoalSheet, SaveMealSheet } from '../components/FoodLogSheets';
 import { Stepper } from '../components/Stepper';
 import { Button, Card, cx, Page, SectionTitle, Sheet } from '../components/ui';
@@ -60,6 +61,17 @@ export default function Food() {
     setActiveMeal(slot);
     setAddOpen(true);
   };
+
+  // Home's "+ Log lunch" button navigates here with { openAdd: slot } → open the sheet once
+  const loc = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const slot = (loc.state as { openAdd?: MealSlot } | null)?.openAdd;
+    if (!slot) return;
+    openAdd(slot);
+    navigate(loc.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.state]);
 
   const copyFromYesterday = async (slot: MealSlot) => {
     const yesterdayEntries = (prevDay?.entries ?? []).filter((e) => e.meal === slot);
@@ -323,38 +335,6 @@ export default function Food() {
         )}
       </Sheet>
     </Page>
-  );
-}
-
-function CalorieRing({ pct, remaining }: { pct: number; remaining: number }) {
-  const r = 38;
-  const c = 2 * Math.PI * r;
-  const over = remaining < 0;
-  const clamped = Math.min(1, Math.max(0, pct));
-  return (
-    <div className="relative h-24 w-24 shrink-0">
-      <svg viewBox="0 0 92 92" className="h-24 w-24 -rotate-90">
-        <circle cx="46" cy="46" r={r} fill="none" stroke="var(--color-card2)" strokeWidth="8" />
-        <circle
-          cx="46"
-          cy="46"
-          r={r}
-          fill="none"
-          stroke={over ? '#f87171' : 'var(--color-accent)'}
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - clamped)}
-          className="transition-all duration-500"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className={cx('text-lg font-bold leading-none tabular-nums', over && 'text-red-400')}>
-          {Math.abs(remaining)}
-        </span>
-        <span className="mt-0.5 text-[10px] text-muted">{over ? 'kcal over' : 'kcal left'}</span>
-      </div>
-    </div>
   );
 }
 

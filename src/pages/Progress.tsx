@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { Heatmap } from '../components/Heatmap';
+import { Consistency } from '../components/Consistency';
 import { Card, Empty, Header, Page, SectionTitle, Stat, cx } from '../components/ui';
 import { fmtDuration, fmtVolume, round, volumeComparison, weekStart, weekStats, workoutVolume } from '../lib/stats';
 import { useStats } from '../lib/useStats';
@@ -10,7 +10,7 @@ import { useStats } from '../lib/useStats';
 export default function Progress() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { workouts, prsByWorkout, streak, badges, settings } = useStats();
+  const { workouts, prsByWorkout, streak, badges, settings, foodDays } = useStats();
   const unit = settings.unit;
 
   useEffect(() => {
@@ -49,8 +49,8 @@ export default function Progress() {
           </div>
           <Card className="mt-2 text-center text-sm">{volumeComparison(totalVolume)}</Card>
 
-          <SectionTitle>Consistency (goal: {settings.weekly_goal}×/week)</SectionTitle>
-          <Card><Heatmap workouts={workouts} weeks={20} /></Card>
+          <SectionTitle>Consistency</SectionTitle>
+          <Card><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} weeks={8} /></Card>
 
           <SectionTitle>Workouts per week</SectionTitle>
           <Card className="px-1 pb-1 pt-3">

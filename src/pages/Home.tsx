@@ -1,11 +1,18 @@
-import { ArrowRight, ChevronRight, Flame, Lock, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
+import { ArrowRight, Lock, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heatmap } from '../components/Heatmap';
+import { Consistency } from '../components/Consistency';
+import { GetStarted, type SetupItem } from '../components/GetStarted';
+import { saveRow } from '../lib/db';
+import { supabase } from '../lib/supabase';
+import type { SettingsRow } from '../types';
+import { BadgesCard } from '../components/BadgesCard';
 import { Button, Card, Page, SectionTitle } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useActive, useRoutines } from '../lib/hooks';
 import { dayKey, daysSince, fmtDuration, fmtPR, fmtVolume, PR_LABEL, weekStart, weekStats } from '../lib/stats';
-import { sumMacros } from '../lib/nutrition';
+import { defaultMealSlot, MEAL_SLOTS, sumMacros } from '../lib/nutrition';
+import { CalorieRing } from '../components/CalorieRing';
 import { useStats } from '../lib/useStats';
 import { profileComplete } from '../lib/body';
 import { round, toDisplay } from '../lib/stats';
@@ -15,18 +22,65 @@ export default function Home() {
   const nav = useNavigate();
   const { session } = useAuth();
   const active = useActive();
-  const routines = useRoutines() ?? [];
-  const { workouts, prsByWorkout, streak, settings, ex, badges, calories, muscle, comp, hasWeight, foodDays, targetsForDay } = useStats();
+  const stats = useStats();
+  const { prsByWorkout, ex, calories, muscle, comp, targetsForDay, workoutKcalByDay } = stats;
+
+  // TEMP dev-only: open http://localhost:5173/?newuser to preview Home as a brand-new user
+  const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('newuser');
+  const realRoutines = useRoutines() ?? [];
+  const routines = preview ? [] : realRoutines;
+  const workouts = preview ? [] : stats.workouts;
+  const foodDays = preview ? [] : stats.foodDays;
+  const settings = preview ? { ...stats.settings, sex: null, birth_year: null, height_cm: null, ethnicity: null } : stats.settings;
+  const hasWeight = preview ? false : stats.hasWeight;
+  const badges = preview
+    ? stats.badges.map((b) => ({ ...b, earned: false, progress: b.progress ? { ...b.progress, cur: 0 } : undefined }))
+    : stats.badges;
+  const streak = preview ? { streak: 0, thisWeekCount: 0, best: 0 } : stats.streak;
+
   const todayKey = dayKey(new Date());
   const todayFood = sumMacros(foodDays.find((f) => f.id === todayKey)?.entries ?? []);
   const todayTargets = targetsForDay(todayKey);
+  const todayGymKcal = preview ? 0 : Math.round(workoutKcalByDay.get(todayKey) ?? 0);
+  const nextMeal = defaultMealSlot();
+
+  // first-run checklist
+  const [goalPicked, setGoalSet] = useState(() => !preview && localStorage.getItem('onboard:goal') === '1');
+  // existing users who already train have effectively chosen a goal
+  const goalSet = goalPicked || workouts.length > 0;
+  const [setupDismissed, setSetupDismissed] = useState(() => !preview && localStorage.getItem('onboard:hidden') === '1');
+  const [setupCollapsed, setSetupCollapsed] = useState(() => !preview && localStorage.getItem('onboard:collapsed') === '1');
+  const hasFood = foodDays.some((f) => f.entries.length > 0);
+  const setupItems: SetupItem[] = [
+    { key: 'signin', label: 'Sign in & sync', done: !!session || !supabase },
+    { key: 'goal', label: goalSet ? `Weekly goal: ${settings.weekly_goal}×/week` : 'Set your weekly goal', sub: 'Your rings & streaks are based on it', done: goalSet },
+    { key: 'body', label: 'Set up body profile', sub: '30 sec — makes calorie & protein targets personal', done: profileComplete(settings), onClick: () => nav('/body') },
+    { key: 'workout', label: 'Complete your first workout', sub: 'Every weight you lift is remembered', done: workouts.length > 0, onClick: () => void start() },
+    { key: 'food', label: 'Log your first meal', sub: 'Barcode scan, search or AI photo', done: hasFood, onClick: () => nav('/food', { state: { openAdd: nextMeal } }) },
+  ];
+  const showSetup = !setupDismissed && setupItems.some((i) => !i.done);
+  const hasPastWeeks = workouts.some((w) => new Date(w.started_at) < weekStart(new Date()));
+
+  const pickGoal = async (n: number) => {
+    localStorage.setItem('onboard:goal', '1');
+    setGoalSet(true);
+    if (!preview) await saveRow<SettingsRow>('settings', { ...stats.settings, id: 'settings', weekly_goal: n });
+  };
+  const toggleSetupCollapsed = () => {
+    const next = !setupCollapsed;
+    if (!preview) localStorage.setItem('onboard:collapsed', next ? '1' : '0');
+    setSetupCollapsed(next);
+  };
+  const dismissSetup = () => {
+    if (!preview) localStorage.setItem('onboard:hidden', '1');
+    setSetupDismissed(true);
+  };
 
   const firstName = (session?.user.user_metadata?.full_name as string | undefined)?.split(' ')[0];
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const lastDays = workouts[0] ? daysSince(workouts[0].started_at) : null;
   const goal = settings.weekly_goal;
-  const pct = Math.min(1, streak.thisWeekCount / goal);
 
   const thisWeek = weekStats(workouts, weekStart(new Date()), prsByWorkout);
   const lw = weekStart(new Date());
@@ -66,26 +120,25 @@ export default function Home() {
         </Card>
       )}
 
-      {/* Weekly goal + streak */}
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <Card className="flex items-center gap-3">
-          <Ring pct={pct} label={`${streak.thisWeekCount}/${goal}`} />
-          <div>
-            <div className="text-xs text-muted">This week</div>
-            <div className="font-semibold leading-tight">{streak.thisWeekCount >= goal ? 'Goal hit ✅' : `${goal - streak.thisWeekCount} to go`}</div>
-          </div>
-        </Card>
-        <Card className="flex items-center gap-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-orange-500/15">
-            <Flame className="text-orange-400" size={28} />
-          </div>
-          <div>
-            <div className="text-xs text-muted">Week streak</div>
-            <div className="text-2xl font-bold leading-tight">{streak.streak}</div>
-            <div className="text-[11px] text-muted">Best {streak.best}</div>
-          </div>
-        </Card>
-      </div>
+      {preview && (
+        <div className="mt-3 rounded-xl border border-dashed border-amber-400/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          🧪 TEMP preview — Home as a brand-new user sees it. Remove <code>?newuser</code> from the URL to go back.
+        </div>
+      )}
+
+      {showSetup && (
+        <GetStarted
+          items={setupItems}
+          goal={settings.weekly_goal}
+          onPickGoal={pickGoal}
+          collapsed={setupCollapsed}
+          onToggleCollapse={toggleSetupCollapsed}
+          onDismiss={dismissSetup}
+        />
+      )}
+
+      {/* This week: workout + food rings (new users see an intro line explaining streaks) */}
+      <Card className="mt-4"><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} /></Card>
 
       <Button size="lg" className="mt-4 w-full" onClick={() => start()}>
         {active ? <><Play size={20} /> Continue workout</> : <><Plus size={20} /> Start empty workout</>}
@@ -106,18 +159,46 @@ export default function Home() {
         </>
       )}
 
-      <SectionTitle right={<button onClick={() => nav('/food')} className="text-sm text-accent">Log food</button>}>Nutrition today</SectionTitle>
-      <Card onClick={() => nav('/food')} className="flex items-center gap-3">
-        <div className="flex-1">
-          <div className="flex items-baseline justify-between">
-            <span className="text-lg font-bold tabular-nums">{todayFood.kcal.toLocaleString()} <span className="text-xs font-normal text-muted">/ {todayTargets.kcal.toLocaleString()} kcal</span></span>
-            <span className="text-xs font-semibold text-accent tabular-nums">{Math.round(todayFood.protein)} / {todayTargets.protein}g protein</span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-card2">
-            <div className="h-full bg-accent transition-all" style={{ width: `${Math.min(100, (todayFood.kcal / Math.max(1, todayTargets.kcal)) * 100)}%` }} />
+      <SectionTitle right={<button onClick={() => nav('/food')} className="text-sm text-accent">Details</button>}>Nutrition today</SectionTitle>
+      <Card onClick={() => nav('/food')} className="p-4">
+        <div className="flex items-center gap-4">
+          <CalorieRing
+            pct={todayFood.kcal / Math.max(1, todayTargets.kcal)}
+            remaining={todayTargets.kcal - todayFood.kcal}
+            size={84}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="font-semibold">Protein</span>
+              <span className="text-xs tabular-nums text-muted">
+                <b className="text-accent">{Math.round(todayFood.protein)}</b> / {todayTargets.protein}g
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-card2">
+              <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.min(100, (todayFood.protein / Math.max(1, todayTargets.protein)) * 100)}%` }} />
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-muted">
+              <span><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-sky-400 align-middle" />Carbs {Math.round(todayFood.carbs)}g</span>
+              <span><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" />Fat {Math.round(todayFood.fat)}g</span>
+              <span><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle" />Fibre {Math.round(todayFood.fiber)}g</span>
+            </div>
           </div>
         </div>
-        <ChevronRight className="shrink-0 text-muted" />
+        {todayTargets.eatBack && todayGymKcal > 0 && (
+          <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-orange-500/10 px-2.5 py-1.5 text-xs text-orange-300">
+            🔥 <b>+{todayGymKcal.toLocaleString()} kcal</b> earned from today's workout
+          </div>
+        )}
+        <Button
+          variant={todayFood.kcal === 0 ? 'primary' : 'secondary'}
+          className="mt-3 w-full"
+          onClick={(e) => {
+            e.stopPropagation();
+            nav('/food', { state: { openAdd: nextMeal } });
+          }}
+        >
+          <Plus size={18} /> Log {MEAL_SLOTS.find((m) => m.key === nextMeal)?.label.split(' ')[0].toLowerCase()}
+        </Button>
       </Card>
 
       <SectionTitle right={<button onClick={() => nav('/body')} className="text-sm text-accent">Body</button>}>Your body</SectionTitle>
@@ -166,16 +247,18 @@ export default function Home() {
         </Card>
       )}
 
-      <SectionTitle>This week vs last week</SectionTitle>
-      <Card className="grid grid-cols-3 gap-2 text-center">
-        <Compare label="Workouts" cur={thisWeek.workouts} prev={lastWeek.workouts} fmt={(n) => String(n)} />
-        <Compare label="Volume" cur={thisWeek.volume} prev={lastWeek.volume} fmt={(n) => fmtVolume(n, settings.unit)} />
-        <Compare label="PRs" cur={thisWeek.prs} prev={lastWeek.prs} fmt={(n) => String(n)} />
-      </Card>
-      {thisWeek.minutes > 0 && <div className="mt-1 text-center text-xs text-muted">{fmtDuration(thisWeek.minutes * 60)} trained this week</div>}
+      {hasPastWeeks && (thisWeek.workouts > 0 || lastWeek.workouts > 0) && (
+        <>
+          <SectionTitle>This week vs last week</SectionTitle>
+          <Card className="grid grid-cols-3 gap-2 text-center">
+            <Compare label="Workouts" cur={thisWeek.workouts} prev={lastWeek.workouts} fmt={(n) => String(n)} />
+            <Compare label="Volume" cur={thisWeek.volume} prev={lastWeek.volume} fmt={(n) => fmtVolume(n, settings.unit)} />
+            <Compare label="PRs" cur={thisWeek.prs} prev={lastWeek.prs} fmt={(n) => String(n)} />
+          </Card>
+          {thisWeek.minutes > 0 && <div className="mt-1 text-center text-xs text-muted">{fmtDuration(thisWeek.minutes * 60)} trained this week</div>}
+        </>
+      )}
 
-      <SectionTitle right={<button onClick={() => nav('/progress')} className="text-sm text-accent">Details</button>}>Consistency</SectionTitle>
-      <Card><Heatmap workouts={workouts} /></Card>
 
       {recentPRs.length > 0 && (
         <>
@@ -195,38 +278,11 @@ export default function Home() {
         </>
       )}
 
-      <Card className="mt-4 flex items-center gap-3" onClick={() => nav('/progress#badges')}>
-        <div className="text-3xl">🎖️</div>
-        <div className="flex-1">
-          <div className="font-semibold">Badges</div>
-          <div className="text-sm text-muted">{earned} of {badges.length} earned</div>
-        </div>
-        <ChevronRight className="text-muted" />
-      </Card>
-
-      {workouts.length === 0 && (
-        <Card className="mt-4">
-          <div className="font-semibold">🌱 Day 1 starts now</div>
-          <div className="mt-1 text-sm text-muted">
-            Tap <b>Start empty workout</b>, add any exercises and log your sets. Every weight you lift is saved, so you'll never forget it again.
-          </div>
-        </Card>
-      )}
+      <SectionTitle right={<button onClick={() => nav('/progress#badges')} className="text-sm text-accent">See all</button>}>
+        Badges · {earned}/{badges.length}
+      </SectionTitle>
+      <BadgesCard badges={badges} onOpen={() => nav('/progress#badges')} />
     </Page>
-  );
-}
-
-function Ring({ pct, label }: { pct: number; label: string }) {
-  const r = 24;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className="relative h-14 w-14">
-      <svg viewBox="0 0 56 56" className="h-14 w-14 -rotate-90">
-        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--color-card2)" strokeWidth="6" />
-        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--color-accent)" strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} className="transition-all duration-700" />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center text-sm font-bold">{label}</div>
-    </div>
   );
 }
 
