@@ -2,10 +2,12 @@ import Dexie, { type Table } from 'dexie';
 import type {
   ActiveWorkout,
   BodyLogRow,
+  CheckinRow,
   CustomExerciseRow,
   CustomFoodRow,
   ExercisePrefRow,
   FoodDayRow,
+  LifeEventRow,
   RoutineRow,
   SavedMealRow,
   SettingsRow,
@@ -23,6 +25,8 @@ export const SYNC_TABLES = [
   'food_days',
   'custom_foods',
   'saved_meals',
+  'checkins',
+  'life_events',
 ] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
@@ -36,6 +40,8 @@ class GymDB extends Dexie {
   food_days!: Table<FoodDayRow, string>;
   custom_foods!: Table<CustomFoodRow, string>;
   saved_meals!: Table<SavedMealRow, string>;
+  checkins!: Table<CheckinRow, string>;
+  life_events!: Table<LifeEventRow, string>;
   /** Local-only cache of progress photos (uploaded to Supabase Storage when online). */
   photos!: Table<{ id: string; blob: Blob; uploaded: 0 | 1 }, string>;
   /** Local-only key/value store (active workout, sync metadata). */
@@ -59,6 +65,10 @@ class GymDB extends Dexie {
       food_days: 'id, _dirty',
       custom_foods: 'id, _dirty, barcode',
       saved_meals: 'id, _dirty, updated_at',
+    });
+    this.version(4).stores({
+      checkins: 'id, _dirty',
+      life_events: 'id, _dirty, date',
     });
   }
 }

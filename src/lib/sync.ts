@@ -50,6 +50,13 @@ async function doSync() {
   const userId = data.session?.user.id;
   if (!userId) return;
 
+  // Guard against account switching in the same browser: wipe local data if a different user signed in
+  const owner = (await db.kv.get('owner_user_id'))?.value as string | undefined;
+  if (owner && owner !== userId) {
+    await clearLocal();
+  }
+  await db.kv.put({ key: 'owner_user_id', value: userId });
+
   state = 'syncing';
   emit();
   let hadError = false;
@@ -143,7 +150,10 @@ export function startSyncLoop() {
   void syncNow();
 }
 
-/** Wipe local data (used on sign-out so the next user starts clean). */
+/** Wipe local data (used on sign-out or account switch so the next user starts clean). */
 export async function clearLocal() {
   await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear(), db.photos.clear()]);
+  for (const k of Object.keys(localStorage)) {
+    if (/^(onboard:|nudge:|checkin:|jump:|rest-timer)/.test(k)) localStorage.removeItem(k);
+  }
 }

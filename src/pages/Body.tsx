@@ -1,24 +1,28 @@
-import { Camera, Flame, Info, Pencil, Ruler, Scale, Sparkles, Trash2 } from 'lucide-react';
+import { CalendarPlus, Camera, Flame, Info, Pencil, Ruler, Scale, Sparkles, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CartesianGrid, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis, ComposedChart } from 'recharts';
 import { AIPhotoSheet, BodyLogSheet } from '../components/BodyLogSheets';
+import { LifeEventSheet, ProgressCheckinSheet } from '../components/CheckinSheets';
 import { ProfileForm } from '../components/ProfileForm';
-import { Button, Card, Header, Page, SectionTitle, Sheet } from '../components/ui';
-import { ACTIVITY_FACTOR, ageOf, bmi, bmiCategory, bmr, KCAL_PER_KG_FAT, profileComplete } from '../lib/body';
-import { deleteRow } from '../lib/db';
+import { DIET_LABEL, HealthStep, LifestyleStep, TargetStep } from '../components/ProfileSteps';
+import { Button, Card, cx, Header, Page, SectionTitle, Sheet } from '../components/ui';
+import { ACTIVITY_FACTOR, ageOf, bmi, bmiCategory, bmr, KCAL_PER_KG_FAT, profileComplete, targetProgress, type TargetProgress } from '../lib/body';
+import { isOngoing, LIFE_EVENTS } from '../lib/checkins';
+import { deleteRow, saveRow } from '../lib/db';
 import { usePhotoUrl } from '../lib/photos';
-import { fmtW, round, toDisplay } from '../lib/stats';
+import { dayKey, fmtMuscle, fmtW, round, toDisplay } from '../lib/stats';
 import { useStats } from '../lib/useStats';
-import type { BodyLogRow } from '../types';
+import type { BodyLogRow, LifeEventRow } from '../types';
 
 export default function Body() {
-  const { settings, comp, muscle, totalKcal, bodyLogs, workouts, calories, hasWeight, tdee } = useStats();
+  const { settings, comp, muscle, totalKcal, rawBodyLogs: bodyLogs, workouts, calories, hasWeight, tdee, lifeEvents, waterWeight } = useStats();
   const unit = settings.unit;
-  const [sheet, setSheet] = useState<null | 'weight' | 'tape' | 'ai' | 'profile'>(null);
+  const [sheet, setSheet] = useState<null | 'weight' | 'tape' | 'ai' | 'profile' | 'progress' | 'event' | 'target' | 'lifestyle' | 'health'>(null);
   const [info, setInfo] = useState<null | 'kcal' | 'muscle' | 'fat' | 'bf'>(null);
-  const lastWeight = comp?.trend.at(-1)?.weight ?? [...bodyLogs].reverse().find((l) => l.weight_kg)?.weight_kg ?? null;
+  const lastWeight = [...bodyLogs].reverse().find((l) => l.weight_kg)?.weight_kg ?? null;
   const complete = profileComplete(settings);
+  const close = () => setSheet(null);
 
   if (!complete) {
     return (
@@ -38,6 +42,8 @@ export default function Body() {
   const photos = bodyLogs.filter((l) => l.photo_path);
   const w = (kg: number) => fmtW(kg, unit);
   const signed = (kg: number) => `${kg >= 0 ? '+' : '−'}${fmtW(Math.abs(kg), unit)}`;
+  const target = comp ? targetProgress(comp.trend, settings) : null;
+  const recentEvents = [...lifeEvents].reverse().slice(0, 6);
 
   return (
     <Page>
@@ -47,6 +53,10 @@ export default function Body() {
         <Button variant="secondary" className="flex-col gap-1 py-3 text-xs" onClick={() => setSheet('weight')}><Scale size={20} /> Weigh-in</Button>
         <Button variant="secondary" className="flex-col gap-1 py-3 text-xs" onClick={() => setSheet('tape')}><Ruler size={20} /> Tape measure</Button>
         <Button variant="secondary" className="flex-col gap-1 py-3 text-xs" onClick={() => setSheet('ai')}><Sparkles size={20} /> AI photo</Button>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button variant="secondary" className="gap-1.5 py-2.5 text-xs" onClick={() => setSheet('progress')}><Camera size={16} /> Progress check-in</Button>
+        <Button variant="secondary" className="gap-1.5 py-2.5 text-xs" onClick={() => setSheet('event')}><CalendarPlus size={16} /> Log an event</Button>
       </div>
 
       {!hasWeight && (
@@ -62,8 +72,8 @@ export default function Body() {
         <Metric
           emoji="💪"
           label={`Muscle gained (${muscle.tier === 4 ? 'measured' : 'est.'})`}
-          value={`+${round(toDisplay(muscle.total, unit)!, 2)} ${unit}`}
-          sub={`Tier ${muscle.tier} (±${muscle.errorPct}%) · ${round(toDisplay(muscle.low, unit)!, 1)}–${round(toDisplay(muscle.high, unit)!, 1)} ${unit}`}
+          value={fmtMuscle(muscle.total, unit, true)}
+          sub={`Tier ${muscle.tier} (±${muscle.errorPct}%) · ${fmtMuscle(muscle.low, unit)}–${fmtMuscle(muscle.high, unit)}`}
           onInfo={() => setInfo('muscle')}
         />
         <Metric
@@ -84,7 +94,7 @@ export default function Body() {
       <Card className="mt-2 flex items-center gap-3 text-sm">
         <Flame className="shrink-0 text-orange-400" />
         <div className="flex-1">
-          <div>Last 7 days: <b>{Math.round(weekKcal).toLocaleString()} kcal</b> burned · <b>+{round(toDisplay(muscle.thisWeek, unit)! * 1000, 0)} g</b> muscle this week ({muscle.tier === 4 ? 'measured' : 'est.'})</div>
+          <div>Last 7 days: <b>{Math.round(weekKcal).toLocaleString()} kcal</b> burned · <b>{fmtMuscle(muscle.thisWeek, unit, true)}</b> muscle this week ({muscle.tier === 4 ? 'measured' : 'est.'})</div>
           {muscle.thisWeek === 0 && workouts.length > 0 && <div className="text-xs text-muted">Log a strength workout this week to keep muscle growing 💪</div>}
         </div>
       </Card>
@@ -99,8 +109,8 @@ export default function Body() {
             <div>
               <div className="flex items-baseline justify-between text-sm">
                 <span>
-                  Gained <b className="text-accent">+{round(toDisplay(muscle.total, unit)!, 2)} {unit}</b>{' '}
-                  <span className="text-muted">of +{round(toDisplay(muscle.potential, unit)!, 2)} {unit} potential</span>
+                  Gained <b className="text-accent">{fmtMuscle(muscle.total, unit, true)}</b>{' '}
+                  <span className="text-muted">of {fmtMuscle(muscle.potential, unit, true)} potential</span>
                 </span>
                 <span className="text-xs font-semibold tabular-nums text-accent">{muscle.capturedPct}%</span>
               </div>
@@ -117,7 +127,7 @@ export default function Body() {
                     <div className="flex items-center justify-between gap-2 text-sm">
                       <span className="font-semibold">{lim.label}</span>
                       <span className="shrink-0 rounded-full bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold text-orange-300 tabular-nums">
-                        −{round(toDisplay(lim.missedKg, unit)!, 2)} {unit} missed
+                        −{fmtMuscle(lim.missedKg, unit)} missed
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">{lim.detail}</p>
@@ -165,7 +175,15 @@ export default function Body() {
               </div>
             )}
             <div className="px-3 text-[11px] text-muted">Dots = weigh-ins · Line = smoothed trend (ignores daily water swings)</div>
+            {(waterWeight.excludedCount > 0 || waterWeight.creatineAdjusted) && (
+              <div className="mt-1 px-3 text-[11px] text-sky-300">
+                💧 {waterWeight.excludedCount > 0 && `${waterWeight.excludedCount} weigh-in${waterWeight.excludedCount === 1 ? '' : 's'} on tagged water-weight days left out`}
+                {waterWeight.excludedCount > 0 && waterWeight.creatineAdjusted && ' · '}
+                {waterWeight.creatineAdjusted && 'creatine water (~1 kg) adjusted'}
+              </div>
+            )}
           </Card>
+          <TargetCard target={target} unit={unit} onSet={() => setSheet('target')} />
         </>
       )}
 
@@ -188,10 +206,15 @@ export default function Body() {
             <div className="font-semibold">{comp.current.bf.toFixed(1)}%</div>
           </Card>
           {comp.baseline.source === 'formula' && (
-            <p className="mt-1.5 text-xs text-muted">Your baseline is a BMI-formula estimate (±5–6%). Do a <button className="text-accent underline" onClick={() => setSheet('tape')}>tape measurement</button> to make it much more accurate.</p>
+            <p className="mt-1.5 text-xs text-muted">
+              Your baseline is a BMI-formula estimate (±5–6%). Do a <button className="text-accent underline" onClick={() => setSheet('tape')}>tape measurement</button> to make it much more accurate.
+              {!settings.ethnicity && <> Adding your <button className="text-accent underline" onClick={() => setSheet('lifestyle')}>ethnicity</button> also helps.</>}
+            </p>
           )}
         </>
       )}
+
+      <MeasurementsCard logs={bodyLogs} onAdd={() => setSheet('progress')} />
 
       {maintenance && (
         <>
@@ -231,6 +254,38 @@ export default function Body() {
         </>
       )}
 
+      {recentEvents.length > 0 && (
+        <>
+          <SectionTitle right={<button onClick={() => setSheet('event')} className="text-sm text-accent">Add</button>}>Life events</SectionTitle>
+          <Card className="divide-y divide-line p-0">
+            {recentEvents.map((e) => {
+              const def = LIFE_EVENTS[e.type];
+              const ongoing = isOngoing(e);
+              return (
+                <div key={e.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <span className="text-lg">{def.emoji}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium">{def.label}</div>
+                    <div className="text-[11px] text-muted">
+                      {new Date(e.date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                      {e.end_date && e.end_date !== e.date && ` – ${new Date(e.end_date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
+                      {ongoing && ' · ongoing'}
+                      {e.note && ` · ${e.note}`}
+                    </div>
+                  </div>
+                  {ongoing && (
+                    <button onClick={() => void saveRow<LifeEventRow>('life_events', { ...e, end_date: dayKey(new Date()) })} className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-accent">
+                      End today
+                    </button>
+                  )}
+                  <button onClick={() => deleteRow('life_events', e.id)} className="p-1 text-muted" aria-label="Delete event"><Trash2 size={15} /></button>
+                </div>
+              );
+            })}
+          </Card>
+        </>
+      )}
+
       {bodyLogs.length > 0 && (
         <>
           <SectionTitle>Log</SectionTitle>
@@ -240,7 +295,9 @@ export default function Body() {
                 <div className="w-16 shrink-0 text-xs text-muted">{new Date(l.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</div>
                 <div className="min-w-0 flex-1">
                   {l.weight_kg != null && <span className="font-medium">{w(l.weight_kg)}</span>}
+                  {l.weight_kg == null && l.waist_cm != null && <span className="font-medium">Waist {Math.round(l.waist_cm)} cm</span>}
                   {l.body_fat != null && <span className="text-muted"> · {l.body_fat.toFixed(1)}% <span className="text-[11px]">({l.body_fat_source})</span></span>}
+                  {(l.arm_cm || l.chest_cm || l.thigh_cm || l.calf_cm) && <Ruler size={13} className="ml-1.5 inline text-muted" />}
                   {l.photo_path && <Camera size={13} className="ml-1.5 inline text-muted" />}
                 </div>
                 <button onClick={() => deleteRow('body_logs', l.id)} className="p-1 text-muted" aria-label="Delete entry"><Trash2 size={15} /></button>
@@ -250,16 +307,122 @@ export default function Body() {
         </>
       )}
 
-      <BodyLogSheet open={sheet === 'weight' || sheet === 'tape'} mode={sheet === 'tape' ? 'tape' : 'weight'} onClose={() => setSheet(null)} settings={settings} lastWeight={lastWeight} />
-      <AIPhotoSheet open={sheet === 'ai'} onClose={() => setSheet(null)} settings={settings} lastWeight={lastWeight} />
-      <Sheet open={sheet === 'profile'} onClose={() => setSheet(null)} title="Body profile">
-        <ProfileForm settings={settings} onDone={() => setSheet(null)} />
+      <BodyLogSheet open={sheet === 'weight' || sheet === 'tape'} mode={sheet === 'tape' ? 'tape' : 'weight'} onClose={close} settings={settings} lastWeight={lastWeight} />
+      <AIPhotoSheet open={sheet === 'ai'} onClose={close} settings={settings} lastWeight={lastWeight} />
+      <ProgressCheckinSheet open={sheet === 'progress'} onClose={close} settings={settings} rawBodyLogs={bodyLogs} />
+      <LifeEventSheet open={sheet === 'event'} onClose={close} settings={settings} />
+      <Sheet open={sheet === 'profile'} onClose={close} title="Body profile">
+        <ProfileForm settings={settings} onDone={close} />
+        <div className="mt-6 border-t border-line pt-4">
+          <div className="mb-2 text-sm font-semibold">More about you</div>
+          <div className="space-y-1.5">
+            {([
+              ['target', '🎯 Target weight & date', settings.target_weight_kg != null ? `${w(settings.target_weight_kg)}${settings.target_date ? ` by ${new Date(settings.target_date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}` : 'Not set'],
+              ['lifestyle', '🥗 Diet, allergies & activity', settings.diet_type ? DIET_LABEL[settings.diet_type] : 'Not set'],
+              ['health', '🩺 Health & safety', settings.health_flags == null ? 'Not answered' : settings.health_flags.length ? `${settings.health_flags.length} noted` : 'None apply'],
+            ] as const).map(([k, label, val]) => (
+              <button key={k} onClick={() => setSheet(k)} className="flex w-full items-center justify-between rounded-xl bg-card2 px-3 py-2.5 text-left text-sm">
+                <span>{label}</span>
+                <span className="text-xs text-muted">{val} ›</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </Sheet>
+      <Sheet open={sheet === 'target'} onClose={close} title="🎯 Target weight">
+        {sheet === 'target' && <TargetStep compact settings={settings} currentKg={comp?.current.weight ?? lastWeight} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet === 'lifestyle'} onClose={close} title="🥗 Diet, allergies & activity">
+        {sheet === 'lifestyle' && <LifestyleStep compact settings={settings} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet === 'health'} onClose={close} title="🩺 Health & safety">
+        {sheet === 'health' && <HealthStep compact settings={settings} onDone={close} />}
       </Sheet>
 
       <Sheet open={!!info} onClose={() => setInfo(null)} title="How is this calculated?">
         <div className="space-y-3 text-sm leading-relaxed text-white/85">{info && INFO[info]({ maxMonthly: muscle.maxMonthly, unit, tier: muscle.tier, tierLabel: muscle.tierLabel, errorPct: muscle.errorPct })}</div>
       </Sheet>
     </Page>
+  );
+}
+
+function TargetCard({ target, unit, onSet }: { target: TargetProgress | null; unit: 'kg' | 'lb'; onSet: () => void }) {
+  if (!target) {
+    return (
+      <button onClick={onSet} className="mt-2 flex w-full items-center justify-between rounded-2xl border border-dashed border-line bg-card px-4 py-3 text-left text-sm">
+        <span>🎯 <b>Set a target weight</b> <span className="text-muted">to see if you're on track</span></span>
+        <span className="text-accent">›</span>
+      </button>
+    );
+  }
+  const d = (kg: number) => round(toDisplay(Math.abs(kg), unit)!, 2);
+  const STATUS: Record<TargetProgress['status'], [string, string]> = {
+    reached: ['🎉 Target reached!', 'text-accent'],
+    on_track: ['✓ On track', 'text-accent'],
+    behind: ['Slightly behind pace', 'text-orange-300'],
+    wrong_way: ['Moving the other way', 'text-orange-300'],
+    no_data: ['Keep weighing in — 2 weeks to see your pace', 'text-muted'],
+    unsafe: ['Date needs an unsafe pace — try a later date', 'text-orange-300'],
+  };
+  const [label, color] = STATUS[target.status];
+  return (
+    <button onClick={onSet} className="mt-2 w-full rounded-2xl border border-line bg-card p-4 text-left">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm">
+          🎯 Target <b>{round(toDisplay(target.targetKg, unit)!, 1)} {unit}</b>
+          {target.date && <span className="text-muted"> by {new Date(target.date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>}
+        </span>
+        <span className="text-xs text-muted">{target.status === 'reached' ? '' : `${target.remainingKg < 0 ? '−' : '+'}${d(target.remainingKg)} ${unit} to go`}</span>
+      </div>
+      <div className={cx('mt-1 text-xs font-semibold', color)}>{label}</div>
+      {target.status !== 'reached' && (target.neededPerWeek != null || target.currentPerWeek != null) && (
+        <div className="mt-1 text-[11px] text-muted">
+          {target.neededPerWeek != null && <>Needed: {target.neededPerWeek < 0 ? '−' : '+'}{d(target.neededPerWeek)} {unit}/wk</>}
+          {target.neededPerWeek != null && target.currentPerWeek != null && ' · '}
+          {target.currentPerWeek != null && <>Your pace: {target.currentPerWeek < 0 ? '−' : '+'}{d(target.currentPerWeek)} {unit}/wk</>}
+        </div>
+      )}
+    </button>
+  );
+}
+
+const MEASURE_ROWS: [keyof BodyLogRow, string][] = [
+  ['waist_cm', 'Waist'], ['neck_cm', 'Neck'], ['hip_cm', 'Hips'], ['chest_cm', 'Chest'], ['arm_cm', 'Arm'], ['thigh_cm', 'Thigh'], ['calf_cm', 'Calf'],
+];
+
+/** First vs latest tape measurement per body part. Muscle groups growing while the waist holds = real muscle. */
+function MeasurementsCard({ logs, onAdd }: { logs: BodyLogRow[]; onAdd: () => void }) {
+  const rows = MEASURE_ROWS.map(([k, label]) => {
+    const withVal = logs.filter((l) => l[k] != null);
+    if (!withVal.length) return null;
+    const first = withVal[0][k] as number;
+    const last = withVal[withVal.length - 1][k] as number;
+    return { k, label, first, last, delta: last - first, count: withVal.length };
+  }).filter(Boolean) as { k: string; label: string; first: number; last: number; delta: number; count: number }[];
+  if (!rows.length) return null;
+  return (
+    <>
+      <SectionTitle right={<button onClick={onAdd} className="text-sm text-accent">Measure</button>}>Measurements (cm)</SectionTitle>
+      <Card className="divide-y divide-line/60 p-0">
+        {rows.map((r) => {
+          const good = r.k === 'waist_cm' || r.k === 'hip_cm' ? r.delta < -0.2 : r.k === 'neck_cm' ? null : r.delta > 0.2;
+          return (
+            <div key={r.k} className="flex items-center justify-between px-4 py-2 text-sm">
+              <span className="text-muted">{r.label}</span>
+              <span className="tabular-nums">
+                {r.count > 1 && <span className="text-xs text-muted">{r.first.toFixed(1)} → </span>}
+                <b>{r.last.toFixed(1)}</b>
+                {r.count > 1 && Math.abs(r.delta) >= 0.1 && (
+                  <span className={cx('ml-2 text-xs font-semibold', good === true ? 'text-accent' : good === false ? 'text-orange-300' : 'text-muted')}>
+                    {r.delta > 0 ? '+' : '−'}{Math.abs(r.delta).toFixed(1)}
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </Card>
+    </>
   );
 }
 

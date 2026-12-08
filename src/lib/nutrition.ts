@@ -10,6 +10,7 @@ import type {
   SettingsRow,
 } from '../types';
 import { ACTIVITY_FACTOR, ageOf, bmr, KCAL_PER_KG_FAT, weightTrend } from './body';
+import { stepsActivityFactor } from './checkins';
 import { db, saveRow, uid } from './db';
 import { customRowToFoodItem } from './foodApi';
 import { dayKey, round } from './stats';
@@ -165,12 +166,19 @@ export function computeTdee(opts: {
   foodDays: FoodDayRow[];
   weightKg: number;
   avgDailyWorkoutKcal: number;
+  /** average daily steps from weekly check-ins (overrides the profile activity answer) */
+  avgSteps?: number | null;
 }): TdeeInfo {
-  const { settings, bodyLogs, foodDays, weightKg, avgDailyWorkoutKcal } = opts;
+  const { settings, bodyLogs, foodDays, weightKg, avgDailyWorkoutKcal, avgSteps } = opts;
   const sex = settings.sex ?? 'male';
   const heightCm = settings.height_cm ?? (sex === 'male' ? 175 : 163);
   const age = ageOf(settings) ?? 28;
-  const restFormula = bmr(sex, weightKg, heightCm, age) * ACTIVITY_FACTOR[settings.activity ?? 'light'];
+  const activityFactor = avgSteps
+    ? stepsActivityFactor(avgSteps)
+    : settings.activity
+      ? ACTIVITY_FACTOR[settings.activity]
+      : 1.25; // realistic default (desk job + light movement) until Lifestyle or steps are logged
+  const restFormula = bmr(sex, weightKg, heightCm, age) * activityFactor;
   const formulaTotalTdee = restFormula + avgDailyWorkoutKcal;
 
   const today = dayKey(new Date());
@@ -227,6 +235,8 @@ export interface DailyTargets {
   fat: number;
   fiber: number;
   water_ml: number;
+  /** shown on the Food page when a health flag changed the targets */
+  safetyNote: string | null;
 }
 
 export function computeDailyTargets(opts: {
@@ -237,27 +247,41 @@ export function computeDailyTargets(opts: {
   todayWorkoutKcal: number;
 }): DailyTargets {
   const { settings, weightKg, leanKg, tdee, todayWorkoutKcal } = opts;
+  const flags = settings.health_flags ?? [];
   const goal: NutritionGoal = settings.nutrition_goal ?? 'cut';
   const eatBack = settings.eat_back_workout_kcal !== false;
   const maintenanceToday = Math.round(eatBack ? tdee.restTdee + todayWorkoutKcal : tdee.totalTdee);
   const minSafeKcal = settings.sex === 'female' ? 1200 : 1450;
 
-  const kcal =
-    goal === 'custom' && settings.custom_kcal
-      ? Math.round(settings.custom_kcal + (eatBack ? todayWorkoutKcal : 0))
-      : Math.max(minSafeKcal, Math.round(maintenanceToday + GOAL_INFO[goal].delta));
+  // Safety: no calorie deficit while pregnant / breastfeeding or with an eating-disorder history
+  const noDeficit = flags.includes('pregnant') || flags.includes('breastfeeding') || flags.includes('eating_disorder');
+  const delta = noDeficit ? Math.max(0, GOAL_INFO[goal].delta) : GOAL_INFO[goal].delta;
+  let safetyNote: string | null = null;
+  if (noDeficit && (goal === 'cut' || (goal === 'custom' && settings.custom_kcal && settings.custom_kcal < maintenanceToday))) {
+    safetyNote = 'Targets are set at maintenance because of your health answers. Please plan any weight loss with your GP or midwife.';
+  } else if (flags.includes('diabetes') || flags.includes('heart')) {
+    safetyNote = 'You noted a medical condition — check big diet changes with your GP first.';
+  }
 
+  const kcal =
+    goal === 'custom' && settings.custom_kcal && !(noDeficit && settings.custom_kcal < maintenanceToday)
+      ? Math.round(settings.custom_kcal + (eatBack ? todayWorkoutKcal : 0))
+      : Math.max(minSafeKcal, Math.round(maintenanceToday + delta));
+
+  // Protein: Morton et al. 2018 plateau (~1.6 g/kg). When BF% isn't measured yet, cap weight at BMI 25 for their height so high-BMI users don't get an unrealistic target.
+  const heightM = (settings.height_cm ?? (settings.sex === 'female' ? 163 : 175)) / 100;
+  const proteinRefKg = Math.min(weightKg, Math.max(55, 25 * heightM * heightM), 95);
   const protein =
     goal === 'custom' && settings.custom_protein_g
       ? settings.custom_protein_g
       : leanKg != null
-        ? Math.round(leanKg * 2.15)
-        : Math.round(Math.min(weightKg, 95) * 1.85);
+        ? Math.round(leanKg * 2.0)
+        : Math.round(proteinRefKg * 1.6);
 
   const fat = Math.max(45, Math.round(Math.max(weightKg * 0.8, (kcal * 0.23) / 9)));
   const carbs = Math.max(40, Math.round((kcal - protein * 4 - fat * 9) / 4));
   const fiber = Math.max(24, Math.min(40, Math.round((kcal / 1000) * 14)));
   const water_ml = settings.water_goal_ml ?? 2500;
 
-  return { goal, eatBack, maintenanceToday, kcal, protein, carbs, fat, fiber, water_ml };
+  return { goal, eatBack, maintenanceToday, kcal, protein, carbs, fat, fiber, water_ml, safetyNote };
 }

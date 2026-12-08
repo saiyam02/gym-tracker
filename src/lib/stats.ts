@@ -8,6 +8,20 @@ export const toDisplay = (kg: number | null, unit: Unit) =>
 export const toKg = (val: number | null, unit: Unit) => (val == null ? null : unit === 'kg' ? val : val / LB);
 export const weightStep = (unit: Unit) => (unit === 'kg' ? 2.5 : 5);
 export const fmtW = (kg: number | null, unit: Unit) => (kg == null ? '–' : `${trim(toDisplay(kg, unit)!)}${unit}`);
+/** Formats small muscle gains in grams (e.g. "180 g") and ≥1 kg in kg (e.g. "1.24 kg"). */
+export function fmtMuscle(kg: number, unit: Unit, signed = false): string {
+  const abs = Math.abs(kg);
+  const sign = signed && abs >= 0.005 ? (kg > 0 ? '+' : '−') : '';
+  if (unit === 'lb') {
+    const lb = abs * LB;
+    if (lb < 0.01) return '0 lb';
+    if (lb < 1) return `${sign}${Math.round(lb * 16)} oz`;
+    return `${sign}${round(lb, 2)} lb`;
+  }
+  if (abs < 0.005) return '0 g';
+  if (abs < 1) return `${sign}${Math.round(abs * 1000)} g`;
+  return `${sign}${round(abs, 2)} kg`;
+}
 export const round = (n: number, d = 0) => Math.round(n * 10 ** d) / 10 ** d;
 export const trim = (n: number) => String(round(n, 2));
 export const roundTo = (n: number, step: number) => Math.round(n / step) * step;

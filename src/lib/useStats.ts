@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { computeBadges } from './badges';
 import { ageOf, bodyComposition, muscleModel, weightTrend, workoutCalories, type CalorieEstimate, type WeeklyNutritionSummary } from './body';
 import { db } from './db';
+import { cleanBodyLogs, pausedDays, recentAvgSteps, sleepByWeek, useCheckins, useLifeEvents } from './checkins';
 import { useExercises, useSettings, useWorkouts } from './hooks';
 import { computeDailyTargets, computeTdee, isCompleteFoodDay, sumMacros, useFoodDays } from './nutrition';
 import { computePRsByWorkout, dayKey, weeklyStreak, weekStart } from './stats';
@@ -20,11 +21,19 @@ export function useStats() {
   const ex = useExercises();
   const logs = useBodyLogs();
   const rawFoodDays = useFoodDays();
+  const rawCheckins = useCheckins();
+  const rawEvents = useLifeEvents();
 
   return useMemo(() => {
     const list = workouts ?? [];
-    const bodyLogs = logs ?? [];
+    const rawBodyLogs = logs ?? [];
     const foodDays = rawFoodDays ?? [];
+    const checkins = rawCheckins ?? [];
+    const lifeEvents = rawEvents ?? [];
+    // known water-weight days (ill, travel, salty meal, period) and creatine water are removed before the maths
+    const cleaned = cleanBodyLogs(rawBodyLogs, lifeEvents);
+    const bodyLogs = cleaned.logs;
+    const paused = pausedDays(lifeEvents);
     const prsByWorkout = computePRsByWorkout(list, (id) => ex.get(id).type);
     const streak = weeklyStreak(list, settings.weekly_goal);
     const badges = computeBadges(list, prsByWorkout, streak.best);
@@ -61,6 +70,7 @@ export function useStats() {
       foodDays,
       weightKg: currentWeightKg,
       avgDailyWorkoutKcal,
+      avgSteps: recentAvgSteps(checkins),
     });
 
     // Weekly nutrition averages (only from complete food days)
@@ -91,6 +101,7 @@ export function useStats() {
       bodyLogsAsc: bodyLogs,
       nutritionByWeek,
       tdeeKcal: tdee.totalTdee,
+      sleepByWeek: sleepByWeek(checkins),
     });
     const comp = bodyComposition(bodyLogs, settings, muscle);
 
@@ -112,6 +123,12 @@ export function useStats() {
       settings,
       ex,
       bodyLogs,
+      /** body logs exactly as entered (for history lists & check-in prompts) */
+      rawBodyLogs,
+      waterWeight: { excludedCount: cleaned.excludedCount, creatineAdjusted: cleaned.creatineAdjusted },
+      checkins,
+      lifeEvents,
+      pausedDays: paused,
       hasWeight,
       currentWeightKg,
       calories,
@@ -123,5 +140,5 @@ export function useStats() {
       tdee,
       targetsForDay,
     };
-  }, [workouts, settings, ex, logs, rawFoodDays]);
+  }, [workouts, settings, ex, logs, rawFoodDays, rawCheckins, rawEvents]);
 }

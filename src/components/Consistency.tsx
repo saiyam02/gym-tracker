@@ -1,5 +1,6 @@
 import { dayKey, weekStart } from '../lib/stats';
 import { isCompleteFoodDay } from '../lib/nutrition';
+import { pausedWeeks } from '../lib/checkins';
 import type { FoodDayRow, WorkoutRow } from '../types';
 import { cx } from './ui';
 
@@ -31,16 +32,21 @@ export function Consistency({
   foodDays = [],
   workoutGoal,
   weeks = 8,
+  pausedDays,
 }: {
   workouts: WorkoutRow[];
   foodDays?: FoodDayRow[];
   workoutGoal: number;
   weeks?: number;
+  /** days tagged ill / travelling / injured — weeks with 3+ of them never break a streak */
+  pausedDays?: Set<string>;
 }) {
   const thisWeek = weekStart(new Date()).getTime();
   const weekKeys = [thisWeek];
   while (weekKeys.length < weeks) weekKeys.unshift(prevWeek(weekKeys[0]));
   const wGoal = Math.max(1, Math.min(7, workoutGoal));
+  const paused = pausedDays ? pausedWeeks(pausedDays) : new Set<number>();
+  const pausedNow = !!pausedDays?.has(dayKey(new Date()));
 
   const habits: Habit[] = [
     build('workouts', '🏋️', 'Workouts', 'session', wGoal, wGoal, workouts.map((w) => dayKey(w.started_at))),
@@ -69,7 +75,7 @@ export function Consistency({
           const n = h.counts.get(thisWeek) ?? 0;
           const closed = n >= h.goal;
           const safe = n >= h.streakMin;
-          const streak = weekStreak(h.counts, h.streakMin, thisWeek);
+          const streak = weekStreak(h.counts, h.streakMin, thisWeek, paused);
           return (
             <div key={h.key} className="flex flex-col items-center text-center">
               <Ring value={n} goal={h.goal} marker={h.streakMin < h.goal ? h.streakMin : undefined} size={92} stroke={9}>
@@ -107,7 +113,7 @@ export function Consistency({
                 })}
               </div>
               <div className={cx('mt-1.5 text-[11px] leading-tight', closed || safe ? 'font-semibold text-accent' : 'text-muted')}>
-                {ringMessage(h, n, streak)}
+                {ringMessage(h, n, streak, pausedNow)}
               </div>
             </div>
           );
@@ -118,7 +124,7 @@ export function Consistency({
       {habits.some((h) => [...h.counts.keys()].some((k) => k < thisWeek)) && (
       <div className="mt-4 space-y-2.5 border-t border-line/70 pt-3">
         {habits.map((h) => {
-          const streak = weekStreak(h.counts, h.streakMin, thisWeek);
+          const streak = weekStreak(h.counts, h.streakMin, thisWeek, paused);
           const best = bestStreak(h.counts, h.streakMin);
           const firstActive = Math.min(...[...h.counts.keys()], thisWeek);
           return (
@@ -141,6 +147,8 @@ export function Consistency({
                         <span className="text-[10px] font-black text-accent">✓</span>
                       ) : c >= h.streakMin ? (
                         <span className="text-[10px] font-black text-accent/60">✓</span>
+                      ) : paused.has(k) ? (
+                        <span className="text-[8px] text-muted">⏸</span>
                       ) : null}
                     </Ring>
                   );
@@ -160,7 +168,7 @@ export function Consistency({
   );
 }
 
-function ringMessage(h: Habit, n: number, streak: number): string {
+function ringMessage(h: Habit, n: number, streak: number, pausedNow = false): string {
   const s = (x: number) => `${x} more ${h.unit}${x === 1 ? '' : 's'}`;
   // days left this week including today (Mon = 7 … Sun = 1)
   const daysLeft = 7 - ((new Date().getDay() + 6) % 7);
@@ -171,6 +179,7 @@ function ringMessage(h: Habit, n: number, streak: number): string {
   if (n >= h.streakMin) {
     return h.goal - n <= daysLeft ? `Streak safe · ${s(h.goal - n)} for a perfect week` : 'Streak safe for this week 🔒';
   }
+  if (pausedNow) return streak > 0 ? 'Streak paused ⏸️ · look after yourself' : 'Paused ⏸️ · look after yourself';
   if (h.key === 'food' && h.days.size === 0) return 'Log a full day of food to kick off your streak';
   const left = h.streakMin - n;
   // not enough days left to hit the goal → don't show an impossible target
@@ -257,10 +266,13 @@ function Ring({
   );
 }
 
-/** Consecutive weeks at/above `min`; the in-progress week only adds to it, never breaks it. */
-function weekStreak(counts: Map<number, number>, min: number, thisWeek: number) {
+/** Consecutive weeks at/above `min`; the in-progress week only adds to it, never breaks it. Paused weeks are skipped. */
+function weekStreak(counts: Map<number, number>, min: number, thisWeek: number, paused: Set<number> = new Set()) {
   let streak = (counts.get(thisWeek) ?? 0) >= min ? 1 : 0;
-  for (let k = prevWeek(thisWeek); (counts.get(k) ?? 0) >= min; k = prevWeek(k)) streak++;
+  for (let k = prevWeek(thisWeek); ; k = prevWeek(k)) {
+    if ((counts.get(k) ?? 0) >= min) streak++;
+    else if (!paused.has(k)) break;
+  }
   return streak;
 }
 

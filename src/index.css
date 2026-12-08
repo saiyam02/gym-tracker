@@ -58,3 +58,13 @@ input[type='number'] { -moz-appearance: textfield; }
   35% { border-color: rgb(198 244 50 / .8); color: rgb(198 244 50 / .9); }
 }
 .animate-nudge { animation: nudge 1.4s ease-in-out; }
+@keyframes float-slow {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(12px, -16px, 0) scale(1.08); }
+}
+@keyframes float-slow-rev {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-14px, 14px, 0) scale(1.06); }
+}
+.animate-float-slow { animation: float-slow 9s ease-in-out infinite; }
+.animate-float-slow-rev { animation: float-slow-rev 11s ease-in-out infinite; }

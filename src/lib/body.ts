@@ -27,7 +27,8 @@ const ETHNICITY_BF_OFFSET: Record<Ethnicity, number> = {
 
 export const ageOf = (s: SettingsRow) => (s.birth_year ? new Date().getFullYear() - s.birth_year : null);
 
-export const profileComplete = (s: SettingsRow) => !!(s.sex && s.birth_year && s.height_cm && s.ethnicity);
+/** Minimum needed for body maths. Ethnicity is optional (improves BMI-based estimates when given). */
+export const profileComplete = (s: SettingsRow) => !!(s.sex && s.birth_year && s.height_cm);
 
 // ---------------- body fat formulas ----------------
 
@@ -199,7 +200,7 @@ export function weightTrend(logsAsc: BodyLogRow[]): TrendPoint[] {
 export type MuscleTier = 1 | 2 | 3 | 4;
 
 export interface MuscleLimiter {
-  key: 'volume' | 'overload' | 'protein' | 'energy';
+  key: 'volume' | 'overload' | 'protein' | 'energy' | 'sleep';
   label: string;
   detail: string;
   missedKg: number;
@@ -222,6 +223,8 @@ export interface MuscleModelInput {
   experience: TrainingExperience;
   bodyLogsAsc: BodyLogRow[];
   nutritionByWeek: Map<number, WeeklyNutritionSummary>;
+  /** average sleep per week (weeks with 3+ nights logged only) */
+  sleepByWeek?: Map<number, { avg: number; nights: number }>;
   tdeeKcal: number;
 }
 
@@ -259,7 +262,7 @@ const EXP_MONTHLY_PCT: Record<TrainingExperience, number[]> = {
  * Also computes counterfactual "Potential vs. Gained" and exact limiters ONLY from data the user logged.
  */
 export function muscleModel(input: MuscleModelInput): MuscleEstimate {
-  const { workoutsDesc, prsByWorkout, getExercise, sex, age, weightKg, experience, bodyLogsAsc, nutritionByWeek, tdeeKcal } = input;
+  const { workoutsDesc, prsByWorkout, getExercise, sex, age, weightKg, experience, bodyLogsAsc, nutritionByWeek, tdeeKcal, sleepByWeek } = input;
   const refKg = Math.min(100, Math.max(45, weightKg));
   const ageFactor = age == null ? 1 : age >= 60 ? 0.55 : age >= 50 ? 0.7 : age >= 40 ? 0.85 : 1;
   const sexFactor = sex === 'female' ? 0.5 : 1;
@@ -279,8 +282,20 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
   const now = weekStart(new Date()).getTime();
   const WEEK = 7 * 864e5;
 
-  // Aggregate ONLY strength working sets & strength training days per week (cardio/stretching don't build muscle)
+  // Aggregate strength working sets per muscle group (with fractional credit for compounds)
+  // Muscle-mass share sums to 1.0 so training only 1 muscle (e.g. arms) can't claim full-body gains.
+  const MUSCLE_SHARE: Record<string, number> = {
+    Legs: 0.36, Back: 0.22, Chest: 0.14, Arms: 0.11, Shoulders: 0.1, Core: 0.07,
+  };
+  const COMPOUND_SYNERGY: Record<string, [string, number][]> = {
+    Chest: [['Shoulders', 0.4], ['Arms', 0.4]],
+    Back: [['Arms', 0.4], ['Core', 0.25]],
+    Legs: [['Core', 0.3], ['Back', 0.2]],
+    Shoulders: [['Arms', 0.35]],
+  };
+
   const weekSets = new Map<number, number>();
+  const weekMuscleSets = new Map<number, Record<string, number>>();
   const weekDays = new Map<number, Set<string>>();
   const dayTimes = new Map<number, Map<string, number>>();
   const prWeeks = new Set<number>();
@@ -288,12 +303,23 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
   for (const w of asc) {
     const k = weekStart(w.started_at).getTime();
     let strengthSetsInWorkout = 0;
+    const ms = weekMuscleSets.get(k) ?? {};
     for (const e of w.exercises) {
       const ex = getExercise(e.exerciseId);
       if (ex.muscle === 'Cardio' || ex.muscle === 'Stretching') continue;
-      strengthSetsInWorkout += e.sets.filter(isWorking).length;
+      const n = e.sets.filter(isWorking).length;
+      if (n === 0) continue;
+      strengthSetsInWorkout += n;
+      ms[ex.muscle] = (ms[ex.muscle] ?? 0) + n;
+      const isCompound = COMPOUND.has(ex.id) || ex.info?.mechanic === 'compound';
+      if (isCompound && COMPOUND_SYNERGY[ex.muscle]) {
+        for (const [sec, frac] of COMPOUND_SYNERGY[ex.muscle]) {
+          ms[sec] = (ms[sec] ?? 0) + n * frac;
+        }
+      }
     }
     if (strengthSetsInWorkout === 0) continue;
+    weekMuscleSets.set(k, ms);
     weekSets.set(k, (weekSets.get(k) ?? 0) + strengthSetsInWorkout);
     if (!weekDays.has(k)) weekDays.set(k, new Set());
     const ds = new Date(w.started_at).toDateString();
@@ -332,6 +358,9 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
   let rawMissOverload = 0;
   let rawMissProtein = 0;
   let rawMissEnergy = 0;
+  let rawMissSleep = 0;
+  let sleepSum = 0;
+  let sleepWeeks = 0;
 
   let totalSetsSum = 0;
   let noPrWeeksCount = 0;
@@ -365,10 +394,18 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
     const weeklyMax = (refKg * rates[yearIdx] * sexFactor * ageFactor * 12) / 52;
     potential += weeklyMax;
 
-    // 1. Strength volume & frequency (36+ hard sets/wk + 3+ days = full stimulus)
-    const setScore = Math.min(1, sets / 36);
-    const dayScore = Math.min(1, nDays / 3);
-    const volumeFactor = Math.max(0.25, Math.min(1, 0.65 * setScore + 0.35 * dayScore));
+    // 1. Per-muscle-group diminishing-returns volume curve (Pelland/Schoenfeld: ~10–12 hard sets/muscle/wk saturates)
+    const ms = weekMuscleSets.get(k) ?? {};
+    let volumeFactor = 0;
+    for (const [m, share] of Object.entries(MUSCLE_SHARE)) {
+      const eff = ms[m] ?? 0;
+      if (eff <= 0) continue;
+      const muscleStim = Math.min(1, (1 - Math.exp(-eff / 5.2)) / (1 - Math.exp(-12 / 5.2)));
+      volumeFactor += share * muscleStim;
+    }
+    // tiny frequency nudge: spreading sets across 2+ days beats cramming everything into 1 day
+    if (nDays === 1) volumeFactor *= 0.88;
+    volumeFactor = Math.min(1, volumeFactor);
 
     // 2. Progressive overload (PR within last 4 weeks; first 2 active weeks not penalized)
     let overloadFactor = 0.7;
@@ -419,7 +456,17 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
 
     const pMult = proteinFactor ?? 1;
     const eMult = energyFactor ?? 1;
-    const gain = weeklyMax * volumeFactor * overloadFactor * pMult * eMult;
+
+    // 5. Sleep (ONLY if >= 3 nights logged this week): short sleep measurably blunts muscle gain
+    const sl = sleepByWeek?.get(k);
+    let sleepFactor: number | null = null;
+    if (sl) {
+      sleepFactor = sl.avg >= 7 ? 1 : sl.avg >= 6 ? 0.92 : 0.82;
+      sleepSum += sl.avg;
+      sleepWeeks++;
+    }
+    const sMult = sleepFactor ?? 1;
+    const gain = weeklyMax * volumeFactor * overloadFactor * pMult * eMult * sMult;
     total += gain;
     entry.gain = gain;
     if (k >= now) thisWeek = gain;
@@ -429,14 +476,15 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
     if (overloadFactor < 0.95) rawMissOverload += gain * (1 / overloadFactor - 1);
     if (proteinFactor != null && proteinFactor < 0.95) rawMissProtein += gain * (1 / proteinFactor - 1);
     if (energyFactor != null && energyFactor < 0.95) rawMissEnergy += gain * (1 / energyFactor - 1);
+    if (sleepFactor != null && sleepFactor < 0.95) rawMissSleep += gain * (1 / sleepFactor - 1);
   }
 
-  // Tier 4 check: >= 2 direct body-fat measurements (tape/manual/photo) at least 28 days apart
-  const measuredBf = bodyLogsAsc.filter((l) => l.body_fat != null);
-  const hasTier4 =
-    measuredBf.length >= 2 &&
-    trend.length >= 2 &&
-    new Date(measuredBf[measuredBf.length - 1].date).getTime() - new Date(measuredBf[0].date).getTime() >= 28 * 864e5;
+  // Tier 4 check: >= 2 direct body-fat measurements at least 28 days apart (DEXA pairs preferred when available)
+  const allMeasured = bodyLogsAsc.filter((l) => l.body_fat != null);
+  const span = (ls: BodyLogRow[]) => (ls.length >= 2 ? new Date(ls[ls.length - 1].date).getTime() - new Date(ls[0].date).getTime() : 0);
+  const dexa = allMeasured.filter((l) => l.body_fat_source === 'dexa');
+  const measuredBf = span(dexa) >= 28 * 864e5 ? dexa : allMeasured;
+  const hasTier4 = measuredBf.length >= 2 && trend.length >= 2 && span(measuredBf) >= 28 * 864e5;
 
   let tier: MuscleTier = 1;
   let tierLabel = 'Modelled';
@@ -472,7 +520,7 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
 
   // Normalize counterfactual limiters so they sum cleanly to <= (potential - total)
   const totalMissed = Math.max(0, potential - total);
-  const rawSum = rawMissVolume + rawMissOverload + rawMissProtein + rawMissEnergy;
+  const rawSum = rawMissVolume + rawMissOverload + rawMissProtein + rawMissEnergy + rawMissSleep;
   const scale = rawSum > 0 ? Math.min(1, totalMissed / rawSum) : 0;
 
   const limiters: MuscleLimiter[] = [];
@@ -517,6 +565,15 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
       tip: 'Normal during fat loss — eat at maintenance or a slight +150–250 kcal surplus to maximize muscle gain.',
     });
   }
+  if (rawMissSleep * scale >= 0.02 && sleepWeeks > 0) {
+    limiters.push({
+      key: 'sleep',
+      label: 'Short sleep',
+      detail: `Averaged ${(sleepSum / sleepWeeks).toFixed(1)} h/night on weeks you logged sleep (7+ h is ideal for recovery)`,
+      missedKg: rawMissSleep * scale,
+      tip: 'Aim for 7–9 hours — a consistent bedtime is the easiest win.',
+    });
+  }
   limiters.sort((a, b) => b.missedKg - a.missedKg);
 
   const capturedPct = potential > 0 ? Math.min(100, Math.round((total / potential) * 100)) : 100;
@@ -549,16 +606,19 @@ export interface CompSnapshot {
   bf: number;
   fatKg: number;
   leanKg: number;
-  source: 'tape' | 'photo' | 'manual' | 'formula' | 'model';
+  source: 'tape' | 'photo' | 'manual' | 'dexa' | 'scale' | 'formula' | 'model';
 }
 
 /**
- * Baseline = first entry with a measured body fat (tape preferred), else the first weigh-in
- * with a BMI-formula estimate. Current = a recent measurement (≤ 21 days) if available,
- * otherwise lean mass is projected from the muscle model and fat = trend weight − lean.
+ * Current = a recent measurement (≤ 21 days) if available, otherwise lean mass is projected
+ * from the muscle model and fat = trend weight − lean.
+ * Baseline = the first measurement made with the SAME method as the current one (so tape is
+ * compared with tape, DEXA with DEXA — mixing methods adds ±3–5% error), else DEXA → tape →
+ * any measurement, else a BMI-formula estimate from the first weigh-in.
  */
 export function bodyComposition(logsAsc: BodyLogRow[], s: SettingsRow, muscle: MuscleEstimate) {
-  if (!s.sex || !s.height_cm || !s.ethnicity) return null;
+  if (!s.sex || !s.height_cm) return null;
+  const ethnicity = s.ethnicity ?? 'other';
   const age = ageOf(s) ?? 30;
   const trend = weightTrend(logsAsc);
   if (!trend.length) return null;
@@ -569,18 +629,25 @@ export function bodyComposition(logsAsc: BodyLogRow[], s: SettingsRow, muscle: M
   };
 
   const measured = logsAsc.filter((l) => l.body_fat != null);
-  const baseLog = measured.find((l) => l.body_fat_source === 'tape') ?? measured[0];
+  const latestMeasured = measured.at(-1);
+  const recentCandidate = latestMeasured && Date.now() - new Date(latestMeasured.date).getTime() < 21 * 864e5 ? latestMeasured : null;
+  const sameMethod = recentCandidate ? measured.find((l) => l.body_fat_source === recentCandidate.body_fat_source && l.date < recentCandidate.date) : undefined;
+  const baseLog =
+    sameMethod ??
+    measured.find((l) => l.body_fat_source === 'dexa') ??
+    measured.find((l) => l.body_fat_source === 'tape') ??
+    measured[0];
   let baseline: CompSnapshot;
   if (baseLog) {
     const w = baseLog.weight_kg ?? trendAt(baseLog.date);
     baseline = snap(baseLog.date, w, baseLog.body_fat!, (baseLog.body_fat_source ?? 'manual') as CompSnapshot['source']);
   } else {
     const t0 = trend[0];
-    baseline = snap(t0.date, t0.weight, bmiBodyFat(s.sex, age, t0.weight, s.height_cm, s.ethnicity), 'formula');
+    baseline = snap(t0.date, t0.weight, bmiBodyFat(s.sex, age, t0.weight, s.height_cm, ethnicity), 'formula');
   }
 
   const last = trend[trend.length - 1];
-  const recent = [...measured].reverse().find((l) => l.date > baseline.date && Date.now() - new Date(l.date).getTime() < 21 * 864e5);
+  const recent = recentCandidate && recentCandidate.date > baseline.date ? recentCandidate : null;
   let current: CompSnapshot;
   if (recent) {
     current = snap(recent.date, trendAt(recent.date), recent.body_fat!, (recent.body_fat_source ?? 'manual') as CompSnapshot['source']);
@@ -605,3 +672,44 @@ function snap(date: string, weight: number, bf: number, source: CompSnapshot['so
 }
 
 export const KCAL_PER_KG_FAT = 7700;
+
+// ---------------- target weight ----------------
+
+export interface TargetProgress {
+  targetKg: number;
+  date: string | null;
+  remainingKg: number; // target − current (negative = need to lose)
+  neededPerWeek: number | null; // kg/week to hit the date
+  currentPerWeek: number | null; // kg/week over the last ~3 weeks of trend
+  status: 'reached' | 'on_track' | 'behind' | 'wrong_way' | 'no_data' | 'unsafe';
+  weeksLeft: number | null;
+}
+
+/**
+ * Compares the smoothed weight trend against the user's target.
+ * "Unsafe" = the date needs more than 1% of body weight per week (loss) or 0.5%/week (gain).
+ */
+export function targetProgress(trend: TrendPoint[], s: SettingsRow): TargetProgress | null {
+  if (s.target_weight_kg == null || !trend.length) return null;
+  const cur = trend[trend.length - 1];
+  const remainingKg = s.target_weight_kg - cur.trend;
+  const weeksLeft = s.target_date ? Math.max(0, (new Date(s.target_date + 'T12:00:00').getTime() - Date.now()) / (7 * 864e5)) : null;
+  const neededPerWeek = weeksLeft != null && weeksLeft > 0.5 ? remainingKg / weeksLeft : null;
+
+  const t = new Date(cur.date).getTime();
+  const past = [...trend].reverse().find((p) => t - new Date(p.date).getTime() >= 14 * 864e5);
+  const currentPerWeek = past ? ((cur.trend - past.trend) / ((t - new Date(past.date).getTime()) / (7 * 864e5))) : null;
+
+  let status: TargetProgress['status'] = 'no_data';
+  if (Math.abs(remainingKg) < 0.3) status = 'reached';
+  else if (neededPerWeek != null && (neededPerWeek < -0.01 * cur.trend || neededPerWeek > 0.005 * cur.trend)) status = 'unsafe';
+  else if (currentPerWeek == null) status = 'no_data';
+  else if (Math.sign(currentPerWeek) !== Math.sign(remainingKg) && Math.abs(currentPerWeek) > 0.05) status = 'wrong_way';
+  else if (neededPerWeek == null) status = 'on_track';
+  else status = Math.abs(currentPerWeek) >= Math.abs(neededPerWeek) * 0.85 ? 'on_track' : 'behind';
+
+  return { targetKg: s.target_weight_kg, date: s.target_date ?? null, remainingKg, neededPerWeek, currentPerWeek, status, weeksLeft };
+}
+
+/** Safe weekly pace limits for a target (kg/week): loss ≤ 1% BW, gain ≤ 0.5% BW. */
+export const safePace = (weightKg: number) => ({ maxLoss: weightKg * 0.01, maxGain: weightKg * 0.005 });

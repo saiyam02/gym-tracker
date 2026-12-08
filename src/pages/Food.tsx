@@ -20,7 +20,41 @@ import {
 } from '../lib/nutrition';
 import { dayKey, round } from '../lib/stats';
 import { useStats } from '../lib/useStats';
-import type { FoodLogEntry, MealSlot } from '../types';
+import type { Allergy, DietType, FoodLogEntry, MealSlot } from '../types';
+
+type IdeaTag = 'meat' | 'fish' | 'shellfish' | 'eggs' | 'dairy' | 'soy' | 'gluten' | 'peanuts' | 'nuts';
+const PROTEIN_IDEAS: { name: string; p: number; tags: IdeaTag[] }[] = [
+  { name: 'Chicken breast 150 g', p: 46, tags: ['meat'] },
+  { name: 'Prawns 150 g', p: 30, tags: ['shellfish'] },
+  { name: 'Tofu (firm) 200 g', p: 26, tags: ['soy'] },
+  { name: 'Tuna, 1 tin', p: 25, tags: ['fish'] },
+  { name: 'Seitan 100 g', p: 25, tags: ['gluten'] },
+  { name: 'Cottage cheese 200 g', p: 22, tags: ['dairy'] },
+  { name: 'Whey shake', p: 22, tags: ['dairy'] },
+  { name: 'Pea protein shake', p: 22, tags: [] },
+  { name: 'Lentils (cooked) 250 g', p: 22, tags: [] },
+  { name: 'Greek yoghurt 0% 200 g', p: 20, tags: ['dairy'] },
+  { name: 'Tempeh 100 g', p: 20, tags: ['soy'] },
+  { name: '3 eggs', p: 19, tags: ['eggs'] },
+  { name: 'Paneer 100 g', p: 18, tags: ['dairy'] },
+  { name: 'Chickpeas (cooked) 250 g', p: 18, tags: [] },
+  { name: 'Edamame 150 g', p: 17, tags: ['soy'] },
+];
+
+const DIET_EXCLUDES: Record<DietType, IdeaTag[]> = {
+  anything: [],
+  halal: [],
+  pescatarian: ['meat'],
+  vegetarian: ['meat', 'fish', 'shellfish', 'eggs'],
+  eggetarian: ['meat', 'fish', 'shellfish'],
+  vegan: ['meat', 'fish', 'shellfish', 'eggs', 'dairy'],
+};
+
+/** Top 4 high-protein foods that fit the user's diet and avoid their allergies. */
+function proteinIdeasFor(diet: DietType, allergies: Allergy[]) {
+  const blocked = new Set<string>([...DIET_EXCLUDES[diet], ...allergies]);
+  return PROTEIN_IDEAS.filter((i) => !i.tags.some((t) => blocked.has(t))).slice(0, 4);
+}
 
 function shiftDateKey(dk: string, deltaDays: number) {
   const d = new Date(dk + 'T12:00:00');
@@ -43,6 +77,7 @@ export default function Food() {
   const { settings, hasWeight, tdee, targetsForDay, workoutKcalByDay, foodDays } = useStats();
 
   const [addOpen, setAddOpen] = useState(false);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [activeMeal, setActiveMeal] = useState<MealSlot>(() => defaultMealSlot());
   const [goalOpen, setGoalOpen] = useState(false);
   const [saveMealSlot, setSaveMealSlot] = useState<MealSlot | null>(null);
@@ -56,22 +91,38 @@ export default function Food() {
   const remaining = targets.kcal - totals.kcal;
   const pct = Math.min(1.15, totals.kcal / Math.max(1, targets.kcal));
   const waterMl = day?.water_ml ?? 0;
+  // after 2pm on today, if protein is well short, suggest foods that fit the user's diet & allergies
+  const isToday = dateKey === dayKey(new Date());
+  const proteinIdeas =
+    isToday && new Date().getHours() >= 14 && totals.protein < targets.protein * 0.6 && targets.protein - totals.protein >= 25
+      ? proteinIdeasFor(settings.diet_type ?? 'anything', settings.allergies ?? [])
+      : [];
 
   const openAdd = (slot: MealSlot) => {
     setActiveMeal(slot);
     setAddOpen(true);
   };
 
-  // Home's "+ Log lunch" button navigates here with { openAdd: slot } → open the sheet once
+  // Home's "+ Log lunch" / checklist opens the sheet directly and returns to Home when closed
   const loc = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
-    const slot = (loc.state as { openAdd?: MealSlot } | null)?.openAdd;
-    if (!slot) return;
-    openAdd(slot);
+    const st = loc.state as { openAdd?: MealSlot; returnTo?: string } | null;
+    if (!st?.openAdd) return;
+    setReturnTo(st.returnTo ?? null);
+    openAdd(st.openAdd);
     navigate(loc.pathname, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.state]);
+
+  const closeAdd = () => {
+    setAddOpen(false);
+    if (returnTo) {
+      const dest = returnTo;
+      setReturnTo(null);
+      navigate(dest, { replace: true });
+    }
+  };
 
   const copyFromYesterday = async (slot: MealSlot) => {
     const yesterdayEntries = (prevDay?.entries ?? []).filter((e) => e.meal === slot);
@@ -179,6 +230,26 @@ export default function Food() {
           <MacroBar label="Fibre" cur={totals.fiber} target={targets.fiber} color="bg-emerald-400" />
         </div>
       </Card>
+
+      {targets.safetyNote && (
+        <div className="mt-3 rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">🩺 {targets.safetyNote}</div>
+      )}
+
+      {proteinIdeas.length > 0 && (
+        <Card className="mt-3 p-3">
+          <div className="text-sm font-semibold">
+            💡 {Math.round(targets.protein - totals.protein)} g protein to go — easy wins
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {proteinIdeas.map((i) => (
+              <span key={i.name} className="rounded-full bg-card2 px-2.5 py-1 text-xs">
+                {i.name} <b className="text-accent">{i.p}g</b>
+              </span>
+            ))}
+          </div>
+          {!settings.diet_type && <div className="mt-1.5 text-[11px] text-muted">Tip: set your diet & allergies in Body → Profile for tailored ideas.</div>}
+        </Card>
+      )}
 
       {/* Quick Log Button */}
       <Button size="lg" className="mt-3 w-full" onClick={() => openAdd(defaultMealSlot())}>
@@ -302,7 +373,7 @@ export default function Food() {
       </Card>
 
       {/* Sheets */}
-      <AddFoodSheet open={addOpen} onClose={() => setAddOpen(false)} dateKey={dateKey} defaultMeal={activeMeal} />
+      <AddFoodSheet open={addOpen} onClose={closeAdd} dateKey={dateKey} defaultMeal={activeMeal} />
 
       <NutritionGoalSheet
         open={goalOpen}

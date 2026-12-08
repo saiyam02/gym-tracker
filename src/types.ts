@@ -64,6 +64,9 @@ export type Sex = 'male' | 'female';
 export type Ethnicity = 'south_asian' | 'east_asian' | 'southeast_asian' | 'white' | 'black' | 'hispanic' | 'middle_eastern' | 'other';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'active';
 export type TrainingExperience = 'beginner' | 'intermediate' | 'advanced';
+export type DietType = 'anything' | 'vegetarian' | 'vegan' | 'pescatarian' | 'halal' | 'eggetarian';
+export type Allergy = 'dairy' | 'eggs' | 'nuts' | 'peanuts' | 'gluten' | 'soy' | 'fish' | 'shellfish';
+export type HealthFlag = 'pregnant' | 'breastfeeding' | 'diabetes' | 'eating_disorder' | 'heart' | 'injury';
 export type NutritionGoal = 'cut' | 'recomp' | 'bulk' | 'custom';
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 
@@ -78,6 +81,14 @@ export interface SettingsRow extends SyncFields {
   ethnicity?: Ethnicity | null;
   activity?: Activity | null;
   experience?: TrainingExperience | null;
+  // goal & personalisation (collected in onboarding or later)
+  target_weight_kg?: number | null;
+  target_date?: string | null; // 'YYYY-MM-DD'
+  diet_type?: DietType | null;
+  allergies?: Allergy[] | null;
+  /** null = never answered, [] = "none apply" */
+  health_flags?: HealthFlag[] | null;
+  onboarded_at?: string | null;
   // nutrition preferences
   nutrition_goal?: NutritionGoal | null;
   eat_back_workout_kcal?: boolean | null;
@@ -86,7 +97,7 @@ export interface SettingsRow extends SyncFields {
   water_goal_ml?: number | null;
 }
 
-export type BodyFatSource = 'tape' | 'photo' | 'manual';
+export type BodyFatSource = 'tape' | 'photo' | 'manual' | 'dexa' | 'scale';
 
 /** A weigh-in and/or measurement entry. */
 export interface BodyLogRow extends SyncFields {
@@ -95,10 +106,34 @@ export interface BodyLogRow extends SyncFields {
   waist_cm: number | null;
   neck_cm: number | null;
   hip_cm: number | null;
+  chest_cm?: number | null;
+  arm_cm?: number | null; // flexed upper arm
+  thigh_cm?: number | null;
+  calf_cm?: number | null;
   body_fat: number | null; // %
   body_fat_source: BodyFatSource | null;
-  photo_path: string | null; // storage path of a progress photo
+  photo_path: string | null; // storage path of a progress photo (front)
+  photo_side_path?: string | null;
+  photo_back_path?: string | null;
   notes: string | null;
+}
+
+/** One row per calendar day (id = 'YYYY-MM-DD'): morning + weekly check-in answers. */
+export interface CheckinRow extends SyncFields {
+  sleep_hours: number | null;
+  energy: number | null; // 1–5
+  avg_steps: number | null; // weekly: average daily steps
+  week_rating: number | null; // weekly: 1–5
+  note: string | null;
+}
+
+export type LifeEventType = 'creatine_start' | 'creatine_stop' | 'ill' | 'travel' | 'injury' | 'period' | 'salty_meal' | 'other';
+
+export interface LifeEventRow extends SyncFields {
+  date: string; // 'YYYY-MM-DD'
+  end_date: string | null;
+  type: LifeEventType;
+  note: string | null;
 }
 
 export interface CustomExerciseRow extends SyncFields {

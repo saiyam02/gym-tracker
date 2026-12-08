@@ -2,12 +2,15 @@ import { ArrowRight, Lock, Play, Plus, Settings as Gear, Trophy } from 'lucide-r
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Consistency } from '../components/Consistency';
+import { BodySummaryCard } from '../components/BodySummaryCard';
 import { GetStarted, type SetupItem } from '../components/GetStarted';
-import { saveRow } from '../lib/db';
-import { supabase } from '../lib/supabase';
+import { CheckinNudges, WeightJumpPrompt } from '../components/CheckinNudges';
+import { MorningCheckinSheet, ProgressCheckinSheet, WeeklyCheckinSheet } from '../components/CheckinSheets';
+import { HealthStep, LifestyleStep, TargetStep } from '../components/ProfileSteps';
+import { detectWeightJump, dueCheckins, type CheckinKind } from '../lib/checkins';
 import type { SettingsRow } from '../types';
 import { BadgesCard } from '../components/BadgesCard';
-import { Button, Card, Page, SectionTitle } from '../components/ui';
+import { Button, Card, Page, SectionTitle, Sheet } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useActive, useRoutines } from '../lib/hooks';
 import { dayKey, daysSince, fmtDuration, fmtPR, fmtVolume, PR_LABEL, weekStart, weekStats } from '../lib/stats';
@@ -15,7 +18,6 @@ import { defaultMealSlot, MEAL_SLOTS, sumMacros } from '../lib/nutrition';
 import { CalorieRing } from '../components/CalorieRing';
 import { useStats } from '../lib/useStats';
 import { profileComplete } from '../lib/body';
-import { round, toDisplay } from '../lib/stats';
 import { startWorkout, WELCOME_BACK_DAYS } from '../lib/workout';
 
 export default function Home() {
@@ -31,7 +33,10 @@ export default function Home() {
   const routines = preview ? [] : realRoutines;
   const workouts = preview ? [] : stats.workouts;
   const foodDays = preview ? [] : stats.foodDays;
-  const settings = preview ? { ...stats.settings, sex: null, birth_year: null, height_cm: null, ethnicity: null } : stats.settings;
+  const settings: SettingsRow = preview
+    ? { ...stats.settings, ethnicity: null, activity: null, diet_type: null, allergies: null, health_flags: null, target_weight_kg: null, target_date: null }
+    : stats.settings;
+  const rawBodyLogs = preview ? [] : stats.rawBodyLogs;
   const hasWeight = preview ? false : stats.hasWeight;
   const badges = preview
     ? stats.badges.map((b) => ({ ...b, earned: false, progress: b.progress ? { ...b.progress, cur: 0 } : undefined }))
@@ -43,29 +48,27 @@ export default function Home() {
   const todayTargets = targetsForDay(todayKey);
   const todayGymKcal = preview ? 0 : Math.round(workoutKcalByDay.get(todayKey) ?? 0);
   const nextMeal = defaultMealSlot();
+  const lastWeight = [...rawBodyLogs].reverse().find((l) => l.weight_kg != null)?.weight_kg ?? null;
 
-  // first-run checklist
-  const [goalPicked, setGoalSet] = useState(() => !preview && localStorage.getItem('onboard:goal') === '1');
-  // existing users who already train have effectively chosen a goal
-  const goalSet = goalPicked || workouts.length > 0;
+  // sheets opened from the checklist / check-in cards
+  const [sheet, setSheet] = useState<null | 'target' | 'lifestyle' | 'health' | CheckinKind>(null);
+  const close = () => setSheet(null);
+
+  // "Finish setup" checklist: optional steps skipped during onboarding
   const [setupDismissed, setSetupDismissed] = useState(() => !preview && localStorage.getItem('onboard:hidden') === '1');
   const [setupCollapsed, setSetupCollapsed] = useState(() => !preview && localStorage.getItem('onboard:collapsed') === '1');
   const hasFood = foodDays.some((f) => f.entries.length > 0);
   const setupItems: SetupItem[] = [
-    { key: 'signin', label: 'Sign in & sync', done: !!session || !supabase },
-    { key: 'goal', label: goalSet ? `Weekly goal: ${settings.weekly_goal}×/week` : 'Set your weekly goal', sub: 'Your rings & streaks are based on it', done: goalSet },
-    { key: 'body', label: 'Set up body profile', sub: '30 sec — makes calorie & protein targets personal', done: profileComplete(settings), onClick: () => nav('/body') },
+    { key: 'target', label: 'Set a target weight', sub: '10 sec — see if you’re on track, at a safe pace', done: settings.target_weight_kg != null, onClick: () => setSheet('target') },
+    { key: 'lifestyle', label: 'Diet, allergies & activity', sub: '20 sec — sharper calorie targets & food tips', done: !!(settings.activity && settings.diet_type && settings.ethnicity), onClick: () => setSheet('lifestyle') },
+    { key: 'health', label: 'Health & safety check', sub: '15 sec — keeps targets safe for you', done: settings.health_flags != null, onClick: () => setSheet('health') },
     { key: 'workout', label: 'Complete your first workout', sub: 'Every weight you lift is remembered', done: workouts.length > 0, onClick: () => void start() },
-    { key: 'food', label: 'Log your first meal', sub: 'Barcode scan, search or AI photo', done: hasFood, onClick: () => nav('/food', { state: { openAdd: nextMeal } }) },
+    { key: 'baseline', label: 'Baseline measurements & photos', sub: 'Proof of progress later · unlocks fat-lost tracking', done: rawBodyLogs.some((l) => l.body_fat != null || l.photo_path), onClick: () => setSheet('monthly') },
+    { key: 'food', label: 'Log your first meal', sub: 'Barcode scan, search or AI photo', done: hasFood, onClick: () => nav('/food', { state: { openAdd: nextMeal, returnTo: '/' } }) },
   ];
   const showSetup = !setupDismissed && setupItems.some((i) => !i.done);
   const hasPastWeeks = workouts.some((w) => new Date(w.started_at) < weekStart(new Date()));
 
-  const pickGoal = async (n: number) => {
-    localStorage.setItem('onboard:goal', '1');
-    setGoalSet(true);
-    if (!preview) await saveRow<SettingsRow>('settings', { ...stats.settings, id: 'settings', weekly_goal: n });
-  };
   const toggleSetupCollapsed = () => {
     const next = !setupCollapsed;
     if (!preview) localStorage.setItem('onboard:collapsed', next ? '1' : '0');
@@ -75,6 +78,10 @@ export default function Home() {
     if (!preview) localStorage.setItem('onboard:hidden', '1');
     setSetupDismissed(true);
   };
+
+  // check-ins due right now + automatic "big weight jump" prompt
+  const due = preview ? [] : dueCheckins({ checkins: stats.checkins, bodyLogs: rawBodyLogs, workouts, settings });
+  const jump = preview ? null : detectWeightJump(rawBodyLogs, stats.lifeEvents);
 
   const firstName = (session?.user.user_metadata?.full_name as string | undefined)?.split(' ')[0];
   const hour = new Date().getHours();
@@ -126,11 +133,13 @@ export default function Home() {
         </div>
       )}
 
+      {jump && <WeightJumpPrompt jump={jump} settings={settings} />}
+
+      <CheckinNudges due={due} onOpen={(k) => setSheet(k)} />
+
       {showSetup && (
         <GetStarted
           items={setupItems}
-          goal={settings.weekly_goal}
-          onPickGoal={pickGoal}
           collapsed={setupCollapsed}
           onToggleCollapse={toggleSetupCollapsed}
           onDismiss={dismissSetup}
@@ -138,7 +147,7 @@ export default function Home() {
       )}
 
       {/* This week: workout + food rings (new users see an intro line explaining streaks) */}
-      <Card className="mt-4"><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} /></Card>
+      <Card className="mt-4"><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} pausedDays={preview ? undefined : stats.pausedDays} /></Card>
 
       <Button size="lg" className="mt-4 w-full" onClick={() => start()}>
         {active ? <><Play size={20} /> Continue workout</> : <><Plus size={20} /> Start empty workout</>}
@@ -194,7 +203,7 @@ export default function Home() {
           className="mt-3 w-full"
           onClick={(e) => {
             e.stopPropagation();
-            nav('/food', { state: { openAdd: nextMeal } });
+            nav('/food', { state: { openAdd: nextMeal, returnTo: '/' } });
           }}
         >
           <Plus size={18} /> Log {MEAL_SLOTS.find((m) => m.key === nextMeal)?.label.split(' ')[0].toLowerCase()}
@@ -203,11 +212,14 @@ export default function Home() {
 
       <SectionTitle right={<button onClick={() => nav('/body')} className="text-sm text-accent">Body</button>}>Your body</SectionTitle>
       {profileComplete(settings) && hasWeight ? (
-        <Card onClick={() => nav('/body')} className="grid grid-cols-3 gap-2 text-center">
-          <div><div className="text-xs text-muted">🔥 This week</div><div className="text-lg font-bold">{Math.round(thisWeekKcal).toLocaleString()}</div><div className="text-[11px] text-muted">kcal burned</div></div>
-          <div><div className="text-xs text-muted">💪 Muscle</div><div className="text-lg font-bold">+{round(toDisplay(muscle.total, settings.unit)!, 2)}</div><div className="text-[11px] text-muted">{settings.unit} (est.)</div></div>
-          <div><div className="text-xs text-muted">📉 Fat</div><div className={`text-lg font-bold ${comp && comp.fatLost > 0 ? 'text-accent' : ''}`}>{comp ? `${comp.fatLost >= 0 ? '−' : '+'}${round(toDisplay(Math.abs(comp.fatLost), settings.unit)!, 1)}` : '—'}</div><div className="text-[11px] text-muted">{settings.unit} (est.)</div></div>
-        </Card>
+        <BodySummaryCard
+          comp={comp}
+          muscle={muscle}
+          weekKcal={thisWeekKcal}
+          bodyLogs={rawBodyLogs}
+          settings={settings}
+          onOpen={() => nav('/body')}
+        />
       ) : (
         <Card className="border-accent/40 bg-gradient-to-br from-accent/12 via-card to-card">
           <div className="flex items-start justify-between gap-2">
@@ -282,6 +294,26 @@ export default function Home() {
         Badges · {earned}/{badges.length}
       </SectionTitle>
       <BadgesCard badges={badges} onOpen={() => nav('/progress#badges')} />
+      <MorningCheckinSheet open={sheet === 'morning'} onClose={close} settings={settings} lastWeight={lastWeight} />
+      <WeeklyCheckinSheet
+        open={sheet === 'weekly'}
+        onClose={close}
+        settings={settings}
+        workouts={workouts}
+        trend={comp?.trend ?? []}
+        foodDays={foodDays}
+        rawBodyLogs={rawBodyLogs}
+      />
+      <ProgressCheckinSheet open={sheet === 'monthly'} onClose={close} settings={settings} rawBodyLogs={rawBodyLogs} preview={preview} />
+      <Sheet open={sheet === 'target'} onClose={close} title="🎯 Target weight">
+        {sheet === 'target' && <TargetStep compact settings={settings} currentKg={hasWeight ? stats.currentWeightKg : lastWeight} onDone={close} preview={preview} />}
+      </Sheet>
+      <Sheet open={sheet === 'lifestyle'} onClose={close} title="🥗 Diet, allergies & activity">
+        {sheet === 'lifestyle' && <LifestyleStep compact settings={settings} onDone={close} preview={preview} />}
+      </Sheet>
+      <Sheet open={sheet === 'health'} onClose={close} title="🩺 Health & safety">
+        {sheet === 'health' && <HealthStep compact settings={settings} onDone={close} preview={preview} />}
+      </Sheet>
     </Page>
   );
 }

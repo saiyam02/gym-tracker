@@ -10,7 +10,7 @@ import { useStats } from '../lib/useStats';
 export default function Progress() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { workouts, prsByWorkout, streak, badges, settings, foodDays } = useStats();
+  const { workouts, prsByWorkout, streak, badges, settings, foodDays, pausedDays } = useStats();
   const unit = settings.unit;
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function Progress() {
           <Card className="mt-2 text-center text-sm">{volumeComparison(totalVolume)}</Card>
 
           <SectionTitle>Consistency</SectionTitle>
-          <Card><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} weeks={8} /></Card>
+          <Card><Consistency workouts={workouts} foodDays={foodDays} workoutGoal={settings.weekly_goal} weeks={8} pausedDays={pausedDays} /></Card>
 
           <SectionTitle>Workouts per week</SectionTitle>
           <Card className="px-1 pb-1 pt-3">

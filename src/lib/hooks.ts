@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { LIBRARY, toExercise } from '../data/exercises';
 import type { ActiveWorkout, Exercise, SettingsRow } from '../types';
-import { db } from './db';
+import { db, saveRow } from './db';
 
 export const DEFAULT_SETTINGS: SettingsRow = {
   id: 'settings', unit: 'kg', weekly_goal: 3, rest_seconds: 90, deleted: false, updated_at: new Date(0).toISOString(),
@@ -11,6 +11,17 @@ export const DEFAULT_SETTINGS: SettingsRow = {
 export function useSettings(): SettingsRow {
   const row = useLiveQuery(() => db.settings.get('settings'), []);
   return row ?? DEFAULT_SETTINGS;
+}
+
+/** Settings row or `undefined` while loading / `null` if this device has none yet. */
+export function useSettingsRow(): SettingsRow | null | undefined {
+  return useLiveQuery(async () => (await db.settings.get('settings')) ?? null, []);
+}
+
+/** Patch the settings row, always reading the latest copy first (safe across multi-step forms). */
+export async function updateSettings(patch: Partial<SettingsRow>) {
+  const cur = (await db.settings.get('settings')) ?? DEFAULT_SETTINGS;
+  await saveRow<SettingsRow>('settings', { ...cur, ...patch, id: 'settings' });
 }
 
 /** Finished workouts, newest first. `undefined` while loading. */

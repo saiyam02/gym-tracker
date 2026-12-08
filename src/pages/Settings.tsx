@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { saveRow } from '../lib/db';
 import { useSettings } from '../lib/hooks';
 import { cloudEnabled } from '../lib/supabase';
+import { NUDGE_KEYS, nudgeEnabled, weeklyDay, type CheckinKind } from '../lib/checkins';
 import { getSyncState, scheduleSync, subscribeSync, syncNow } from '../lib/sync';
 import { exportData, importData } from '../lib/workout';
 import type { SettingsRow } from '../types';
@@ -107,6 +108,9 @@ export default function Settings() {
         </div>
       </Card>
 
+      <SectionTitle>Check-ins</SectionTitle>
+      <CheckinPrefs />
+
       <SectionTitle>Backup</SectionTitle>
       <Card className="space-y-2">
         <Button variant="secondary" className="w-full" onClick={doExport}><Download size={18} /> Export backup (JSON)</Button>
@@ -123,5 +127,49 @@ export default function Settings() {
         Gym Tracker v1 · Tip: tap <b>Share → Add to Home Screen</b> to install the app
       </div>
     </Page>
+  );
+}
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** In-app check-in nudges (stored on this device). */
+function CheckinPrefs() {
+  const [, force] = useState(0);
+  const toggle = (k: CheckinKind) => {
+    localStorage.setItem(NUDGE_KEYS[k], nudgeEnabled(k) ? '0' : '1');
+    force((n) => n + 1);
+  };
+  const setDay = (d: number) => {
+    localStorage.setItem('checkin:weeklyDay', String(d));
+    force((n) => n + 1);
+  };
+  const rows: [CheckinKind, string, string][] = [
+    ['morning', '☀️ Morning check-in', 'Weight, sleep & energy · before noon'],
+    ['weekly', '📏 Weekly check-in', 'Waist, steps & your week'],
+    ['monthly', '📸 Monthly progress', 'Full measurements + photos every 4 weeks'],
+  ];
+  return (
+    <Card className="space-y-3">
+      {rows.map(([k, title, sub]) => (
+        <button key={k} type="button" onClick={() => toggle(k)} className="flex w-full items-center gap-3 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">{title}</span>
+            <span className="block text-xs text-muted">{sub}</span>
+          </span>
+          <span className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${nudgeEnabled(k) ? 'bg-accent' : 'bg-card2'}`}>
+            <span className={`h-5 w-5 rounded-full bg-white transition ${nudgeEnabled(k) ? 'translate-x-5' : ''}`} />
+          </span>
+        </button>
+      ))}
+      {nudgeEnabled('weekly') && (
+        <div>
+          <div className="mb-1.5 text-xs text-muted">Weekly check-in day</div>
+          <div className="flex flex-wrap gap-1.5">
+            {DAY_NAMES.map((n, i) => <Chip key={n} active={weeklyDay() === i} onClick={() => setDay(i)}>{n}</Chip>)}
+          </div>
+        </div>
+      )}
+      <p className="text-[11px] text-muted">These show as small cards on Home at the right time. Real push notifications will come with the app version.</p>
+    </Card>
   );
 }

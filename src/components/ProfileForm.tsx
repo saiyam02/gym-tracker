@@ -20,7 +20,7 @@ export function ProfileForm({ settings, onDone }: { settings: SettingsRow; onDon
 
   const heightCm = heightMode === 'cm' ? Number(cm) || null : ft ? Number(ft) * 30.48 + (Number(inch) || 0) * 2.54 : null;
   const year = Number(birthYear);
-  const valid = sex && ethnicity && heightCm && heightCm > 100 && heightCm < 250 && year > 1920 && year < new Date().getFullYear() - 10;
+  const valid = sex && heightCm && heightCm > 100 && heightCm < 250 && year > 1920 && year < new Date().getFullYear() - 10;
 
   const save = async () => {
     await saveRow<SettingsRow>('settings', { ...settings, id: 'settings', sex, birth_year: year, height_cm: Math.round(heightCm! * 10) / 10, ethnicity, activity, experience });
@@ -56,7 +56,7 @@ export function ProfileForm({ settings, onDone }: { settings: SettingsRow; onDon
         )}
         {heightCm && <div className="mt-1 text-xs text-muted">= {Math.round(heightCm)} cm</div>}
       </div>
-      <Field label="Ethnicity (body fat distribution differs between populations)">
+      <Field label="Ethnicity (optional — body fat sits differently across populations)">
         <div className="space-y-1.5">
           {(Object.keys(ETHNICITY_LABEL) as Ethnicity[]).map((k) => (
             <button key={k} type="button" onClick={() => setEthnicity(k)} className={`block w-full rounded-xl border px-3 py-2 text-left text-sm ${ethnicity === k ? 'border-accent bg-accent-dim' : 'border-line bg-card2'}`}>
