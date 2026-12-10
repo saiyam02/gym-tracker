@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, Pencil, ShieldAlert, Sprout, Trash2, Trophy, PlayCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Link2, ShieldAlert, Sprout, Trash2, Trophy, PlayCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -98,14 +98,18 @@ export default function ExerciseDetail() {
       ) : null}
 
       <div className="mt-3 flex gap-2">
-        <a href={youtubeSearchUrl(exercise.name)} target="_blank" rel="noreferrer" className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white active:scale-[.98]">
-          <PlayCircle size={20} /> {embed ? 'More videos' : 'Watch form video'}
+        <a href={youtubeSearchUrl(exercise.name)} target="_blank" rel="noreferrer" className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-3 text-sm font-semibold text-white active:scale-[.98]">
+          <PlayCircle size={18} /> {embed ? 'More on YouTube' : 'Search YouTube'} <ExternalLink size={13} className="opacity-80" />
         </a>
-        <Button variant="secondary" onClick={() => setVideoOpen(true)} aria-label="Set your own video">
-          <Pencil size={16} /> {pref?.video_url ? 'Change' : 'My video'}
+        <Button variant="secondary" onClick={() => setVideoOpen(true)} aria-label="Pin a YouTube video URL">
+          <Link2 size={16} /> {pref?.video_url ? 'Edit pinned' : 'Pin video URL'}
         </Button>
       </div>
-      {!pref?.video_url && <p className="mt-1.5 text-xs text-muted">Found a video you like? Tap <b>My video</b> and paste the YouTube link — it'll play right here next time.</p>}
+      {!pref?.video_url && (
+        <p className="mt-2 rounded-xl border border-line/70 bg-card px-3 py-2 text-xs text-muted">
+          💡 Found a great tutorial on YouTube? Tap <b className="text-white">Pin video URL</b> and paste the link — it will play right inside this page next time.
+        </p>
+      )}
 
       {/* Tabs */}
       <div className="mt-5 grid grid-cols-2 rounded-xl bg-card p-1">
@@ -305,8 +309,8 @@ function VideoSheet({ open, onClose, exerciseId, current }: { open: boolean; onC
     onClose();
   };
   return (
-    <Sheet open={open} onClose={onClose} title="Your video for this exercise">
-      <p className="mb-3 text-sm text-muted">Paste a YouTube link (normal, Shorts or youtu.be). YouTube videos play inside the app; other links (e.g. Instagram) open in a new tab.</p>
+    <Sheet open={open} onClose={onClose} title="Pin a form video">
+      <p className="mb-3 text-sm text-muted">Paste any YouTube link (video, Shorts or youtu.be) to embed it directly on this exercise page. Other links (e.g. Instagram) open in a new tab.</p>
       <input className="input" placeholder="https://youtube.com/watch?v=..." value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" />
       {url && toEmbedUrl(url) && <div className="mt-2 text-xs text-accent">✓ YouTube link detected — will play inline</div>}
       <div className="mt-4 flex gap-2">

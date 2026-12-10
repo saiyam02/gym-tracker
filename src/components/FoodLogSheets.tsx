@@ -421,6 +421,7 @@ export function AddFoodSheet({
       <Sheet
         open={open && !scannerOpen && !picked}
         onClose={resetAndClose}
+        tall={!subMode}
         title={
           subMode === 'label' ? 'Scan nutrition label'
           : subMode === 'ai' ? 'AI meal breakdown'

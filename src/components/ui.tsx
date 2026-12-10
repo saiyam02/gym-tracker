@@ -64,7 +64,7 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
   );
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode }) {
+export function Sheet({ open, onClose, title, tall, children }: { open: boolean; onClose: () => void; title?: ReactNode; tall?: boolean; children: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -77,7 +77,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center">
       <div className="animate-fade-in absolute inset-0 bg-black/70" onClick={onClose} />
-      <div className="animate-slide-up pb-safe relative flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl border-t border-line bg-card">
+      <div className={cx('animate-slide-up pb-safe relative flex w-full max-w-lg flex-col rounded-t-3xl border-t border-line bg-card', tall ? 'h-[88dvh]' : 'max-h-[92vh]')}>
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <h3 className="text-lg font-bold">{title}</h3>
           <button onClick={onClose} className="rounded-full bg-card2 p-1.5" aria-label="Close">
