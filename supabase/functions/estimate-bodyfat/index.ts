@@ -5,6 +5,8 @@
 // JWT verification is on by default, so only signed-in users of your app can call it.
 // The photo is sent to the Gemini API for analysis and is not stored by this function.
 
+import { checkAiQuota } from '../_shared/rateLimit.ts';
+
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -19,6 +21,8 @@ Deno.serve(async (req) => {
   try {
     const key = Deno.env.get('GEMINI_API_KEY');
     if (!key) return json({ error: 'GEMINI_API_KEY secret is not set on the server.' }, 500);
+    const quota = await checkAiQuota(req, Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5));
+    if (!quota.ok) return json({ error: quota.error }, quota.status);
     const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
 
     const { image, mime = 'image/jpeg', sex, age, height_cm, weight_kg, ethnicity } = await req.json();

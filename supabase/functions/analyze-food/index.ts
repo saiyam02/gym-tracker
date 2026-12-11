@@ -5,6 +5,8 @@
 // Deploy:  supabase functions deploy analyze-food
 // Secret:  supabase secrets set GEMINI_API_KEY=your-key   (optional: GEMINI_MODEL=gemini-2.5-flash)
 
+import { checkAiQuota } from '../_shared/rateLimit.ts';
+
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -19,6 +21,8 @@ Deno.serve(async (req) => {
   try {
     const key = Deno.env.get('GEMINI_API_KEY');
     if (!key) return json({ error: 'GEMINI_API_KEY secret is not set on Supabase yet.' }, 500);
+    const quota = await checkAiQuota(req, Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5));
+    if (!quota.ok) return json({ error: quota.error }, quota.status);
     const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
 
     const body = await req.json();

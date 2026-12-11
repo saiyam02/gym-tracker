@@ -39,6 +39,25 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+/**
+ * Guarantees local IndexedDB belongs to `userId` before any UI renders or syncs.
+ * Wipes local data if a different user (detected via `owner_user_id` OR legacy `cursor:<otherUid>:*` keys)
+ * previously used this browser.
+ */
+export async function ensureLocalOwner(userId: string): Promise<void> {
+  const owner = (await db.kv.get('owner_user_id'))?.value as string | undefined;
+  let differentOwner = Boolean(owner && owner !== userId);
+  if (!differentOwner && !owner) {
+    // Legacy check: if this browser synced another user before `owner_user_id` existed
+    const allKv = await db.kv.toArray();
+    differentOwner = allKv.some((r) => r.key.startsWith('cursor:') && !r.key.startsWith(`cursor:${userId}:`));
+  }
+  if (differentOwner) {
+    await clearLocal();
+  }
+  await db.kv.put({ key: 'owner_user_id', value: userId });
+}
+
 async function doSync() {
   const client = supabase!;
   if (!navigator.onLine) {
@@ -50,12 +69,7 @@ async function doSync() {
   const userId = data.session?.user.id;
   if (!userId) return;
 
-  // Guard against account switching in the same browser: wipe local data if a different user signed in
-  const owner = (await db.kv.get('owner_user_id'))?.value as string | undefined;
-  if (owner && owner !== userId) {
-    await clearLocal();
-  }
-  await db.kv.put({ key: 'owner_user_id', value: userId });
+  await ensureLocalOwner(userId);
 
   state = 'syncing';
   emit();
@@ -155,5 +169,10 @@ export async function clearLocal() {
   await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear(), db.photos.clear()]);
   for (const k of Object.keys(localStorage)) {
     if (/^(onboard:|nudge:|checkin:|jump:|rest-timer)/.test(k)) localStorage.removeItem(k);
+  }
+  try {
+    sessionStorage.clear();
+  } catch {
+    /* ignore */
   }
 }

@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { cloudEnabled, supabase } from './supabase';
-import { clearLocal, startSyncLoop, syncNow } from './sync';
+import { clearLocal, ensureLocalOwner, startSyncLoop, syncNow } from './sync';
 
 interface AuthCtx {
   session: Session | null;
@@ -18,16 +18,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (data.session) {
+        await ensureLocalOwner(data.session.user.id);
+        startSyncLoop();
+      }
       setSession(data.session);
       setLoading(false);
-      if (data.session) startSyncLoop();
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      if (event === 'SIGNED_IN') {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
+      if (s && event === 'SIGNED_IN') {
+        await ensureLocalOwner(s.user.id);
+        setSession(s);
         startSyncLoop();
         void syncNow();
+      } else {
+        setSession(s);
       }
     });
     return () => sub.subscription.unsubscribe();
