@@ -65,12 +65,25 @@ export interface BodyFatAIResult {
   notes: string;
 }
 
+/** Extract the real JSON `{ error }` from a Supabase Edge Function non-2xx error. */
+export async function fnErrorMessage(error: { message?: string; context?: Response }, fallback: string): Promise<string> {
+  try {
+    if (error.context) {
+      const body = (await error.context.clone().json()) as { error?: string; detail?: string };
+      if (body?.error) return body.detail ? `${body.error}: ${String(body.detail).slice(0, 160)}` : body.error;
+    }
+  } catch {
+    /* ignore non-JSON body */
+  }
+  return error.message || fallback;
+}
+
 /** Ask the `estimate-bodyfat` Edge Function (Gemini vision) for a body-fat range. */
 export async function estimateBodyFatFromPhoto(photo: Blob, profile: { sex: string; age: number | null; height_cm: number; weight_kg: number | null; ethnicity: string }) {
   if (!supabase) throw new Error('AI photo estimate needs cloud setup (Supabase) first.');
   const image = await blobToBase64(photo);
   const { data, error } = await supabase.functions.invoke('estimate-bodyfat', { body: { image, mime: 'image/jpeg', ...profile } });
-  if (error) throw new Error(error.message || 'Estimate failed');
+  if (error) throw new Error(await fnErrorMessage(error, 'Estimate failed'));
   if (data?.error) throw new Error(data.error);
   return data as BodyFatAIResult;
 }

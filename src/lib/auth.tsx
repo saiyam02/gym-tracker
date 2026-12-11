@@ -7,10 +7,21 @@ interface AuthCtx {
   session: Session | null;
   loading: boolean;
   signIn: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
+  signUpWithEmail: (email: string, password: string, name?: string) => Promise<{ error: string | null; needsVerification?: boolean }>;
+  resetPassword: (email: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
-const Ctx = createContext<AuthCtx>({ session: null, loading: false, signIn: async () => {}, signOut: async () => {} });
+const Ctx = createContext<AuthCtx>({
+  session: null,
+  loading: false,
+  signIn: async () => {},
+  signInWithEmail: async () => ({ error: null }),
+  signUpWithEmail: async () => ({ error: null }),
+  resetPassword: async () => ({ error: null }),
+  signOut: async () => {},
+});
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -44,6 +55,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
   };
 
+  const signInWithEmail = async (email: string, password: string) => {
+    if (!supabase) return { error: 'Cloud sign-in is not configured.' };
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    return { error: error ? error.message : null };
+  };
+
+  const signUpWithEmail = async (email: string, password: string, name?: string) => {
+    if (!supabase) return { error: 'Cloud sign-in is not configured.' };
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: name?.trim() ? { full_name: name.trim() } : undefined,
+      },
+    });
+    if (error) return { error: error.message };
+    // If email confirmation is enabled in Supabase, session will be null until they click the link
+    return { error: null, needsVerification: !data.session };
+  };
+
+  const resetPassword = async (email: string) => {
+    if (!supabase) return { error: 'Cloud sign-in is not configured.' };
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    return { error: error ? error.message : null };
+  };
+
   const signOut = async () => {
     if (!supabase) return;
     await syncNow(); // push anything pending before wiping local data
@@ -52,7 +90,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.href = '/';
   };
 
-  return <Ctx.Provider value={{ session, loading, signIn, signOut }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ session, loading, signIn, signInWithEmail, signUpWithEmail, resetPassword, signOut }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export const useAuth = () => useContext(Ctx);

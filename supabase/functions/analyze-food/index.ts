@@ -5,7 +5,7 @@
 // Deploy:  supabase functions deploy analyze-food
 // Secret:  supabase secrets set GEMINI_API_KEY=your-key   (optional: GEMINI_MODEL=gemini-2.5-flash)
 
-import { checkAiQuota } from '../_shared/rateLimit.ts';
+import { hasAiQuota, recordAiUsage } from '../_shared/rateLimit.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -19,11 +19,12 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const key = Deno.env.get('GEMINI_API_KEY');
+    const key = Deno.env.get('GEMINI_API_KEY')?.trim();
     if (!key) return json({ error: 'GEMINI_API_KEY secret is not set on Supabase yet.' }, 500);
-    const quota = await checkAiQuota(req, Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5));
+    const dailyLimit = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5);
+    const quota = await hasAiQuota(req, dailyLimit);
     if (!quota.ok) return json({ error: quota.error }, quota.status);
-    const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
+    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash').trim();
 
     const body = await req.json();
     const { mode, image, mime = 'image/jpeg', description = '', oilLevel = 'home' } = body;
@@ -58,14 +59,20 @@ Respond ONLY with JSON:
           generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
         }),
       });
-      if (!r.ok) return json({ error: `Gemini API error (${r.status})` }, 502);
+      if (!r.ok) return json({ error: `Gemini API error (${r.status})`, detail: await r.text() }, 502);
       const out = await r.json();
       const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
-      return json(JSON.parse(text));
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed.kcal_100g !== 'number' || Number.isNaN(parsed.kcal_100g)) {
+        return json({ error: "Couldn't read a nutrition label in that photo. Try a sharper close-up or use Search / Barcode." }, 422);
+      }
+      await recordAiUsage(req, dailyLimit);
+      return json(parsed);
     }
 
     // mode === 'meal'
-    if (!image && !String(description).trim()) return json({ error: 'Add a photo or describe what you ate.' }, 400);
+    const desc = String(description).trim();
+    if (!image && desc.length < 3) return json({ error: 'Add a photo or describe what you ate (e.g. "2 eggs & 2 slices toast").' }, 400);
 
     const oilNote =
       oilLevel === 'light' ? 'Cooking style: LIGHT / AIR-FRIED / MINIMAL OIL (0-3g added cooking fat unless visible).'
@@ -74,13 +81,18 @@ Respond ONLY with JSON:
 
     const prompt = `You are a clinical sports nutritionist estimating the edible weights and macronutrients of a meal.
 ${oilNote}
-User description (if any): "${String(description).slice(0, 500)}"
-Break the meal down into individual components (include cooking oil/ghee/sauce as its own item or folded accurately into the dish, and note which).
+User description (if any): "${desc.slice(0, 500)}"
+STRICT VALIDITY RULE:
+- If there is NO food/drink visible in the photo (when a photo is given) AND/OR the text is gibberish, random letters, not a real food/drink, or way too vague to estimate honestly (e.g. "asdf", "hello", "lunch", "food", "something"):
+  DO NOT invent or guess a standard meal! Return ONLY:
+  {"valid": false, "reason": "Describe what you ate more clearly (e.g. 'chicken curry with 1 cup rice') or snap a clear photo — or use Search / Barcode."}
+- Otherwise set "valid": true and break the meal down into individual components (include cooking oil/ghee/sauce as its own item or folded accurately into the dish, and note which).
 Use realistic cooked/edible gram weights (do NOT confuse dry rice/pasta with cooked weight).
 Verify for every item that kcal ≈ 4*protein + 4*carbs + 9*fat.
 Set confidence_pct to your honest +/- uncertainty percentage (typically 15 for simple whole foods, 20-25 for mixed curries/restaurant dishes).
 Respond ONLY with JSON:
 {
+  "valid": true,
   "meal_title": "Short summary name",
   "confidence_pct": number,
   "notes": "1 short sentence explaining key assumptions (e.g. portion size & oil)",
@@ -108,10 +120,17 @@ Respond ONLY with JSON:
         generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
       }),
     });
-    if (!r.ok) return json({ error: `Gemini API error (${r.status})` }, 502);
+    if (!r.ok) return json({ error: `Gemini API error (${r.status})`, detail: await r.text() }, 502);
     const out = await r.json();
     const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
-    return json(JSON.parse(text));
+    const parsed = JSON.parse(text);
+    if (parsed?.valid === false || !Array.isArray(parsed?.items) || parsed.items.length === 0) {
+      return json({
+        error: parsed?.reason || "Couldn't identify a meal — describe what you ate more clearly, add a clear photo, or use Search / Barcode.",
+      }, 422);
+    }
+    await recordAiUsage(req, dailyLimit);
+    return json(parsed);
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

@@ -5,7 +5,7 @@
 // JWT verification is on by default, so only signed-in users of your app can call it.
 // The photo is sent to the Gemini API for analysis and is not stored by this function.
 
-import { checkAiQuota } from '../_shared/rateLimit.ts';
+import { hasAiQuota, recordAiUsage } from '../_shared/rateLimit.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -19,11 +19,12 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const key = Deno.env.get('GEMINI_API_KEY');
+    const key = Deno.env.get('GEMINI_API_KEY')?.trim();
     if (!key) return json({ error: 'GEMINI_API_KEY secret is not set on the server.' }, 500);
-    const quota = await checkAiQuota(req, Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5));
+    const dailyLimit = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5);
+    const quota = await hasAiQuota(req, dailyLimit);
     if (!quota.ok) return json({ error: quota.error }, quota.status);
-    const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
+    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash').trim();
 
     const { image, mime = 'image/jpeg', sex, age, height_cm, weight_kg, ethnicity } = await req.json();
     if (!image || typeof image !== 'string') return json({ error: 'No image provided' }, 400);
@@ -50,6 +51,7 @@ Respond ONLY with JSON: {"estimate": number, "low": number, "high": number, "con
     const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
     const parsed = JSON.parse(text);
     const num = (v: unknown) => Math.min(60, Math.max(3, Number(v)));
+    await recordAiUsage(req, dailyLimit);
     return json({
       estimate: num(parsed.estimate),
       low: num(parsed.low),

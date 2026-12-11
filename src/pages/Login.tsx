@@ -1,6 +1,6 @@
-import { Check, Flame, Lock, Sparkles, Trophy, WifiOff } from 'lucide-react';
+import { Check, Flame, Lock, Mail, Sparkles, Trophy, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cx } from '../components/ui';
+import { Button, cx, Sheet } from '../components/ui';
 import { useAuth } from '../lib/auth';
 
 const SLIDE_MS = 3800;
@@ -29,11 +29,19 @@ const SLIDES = [
 ] as const;
 
 export default function Login() {
-  const { signIn } = useAuth();
+  const { signIn, signInWithEmail, signUpWithEmail, resetPassword } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
+  const [emailMsg, setEmailMsg] = useState<string | null>(null);
   const touchX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -72,6 +80,39 @@ export default function Login() {
     } catch {
       setError("Couldn't reach the server. Check your internet connection and try again.");
       setBusy(false);
+    }
+  };
+
+  const submitEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailErr(null);
+    setEmailMsg(null);
+    if (!email.trim() || !email.includes('@')) {
+      setEmailErr('Please enter a valid email address.');
+      return;
+    }
+    if (authMode !== 'reset' && password.length < 6) {
+      setEmailErr('Password must be at least 6 characters.');
+      return;
+    }
+    setEmailBusy(true);
+    try {
+      if (authMode === 'reset') {
+        const res = await resetPassword(email);
+        if (res.error) setEmailErr(res.error);
+        else setEmailMsg('Password reset link sent! Check your inbox (and spam folder).');
+      } else if (authMode === 'signup') {
+        const res = await signUpWithEmail(email, password, name);
+        if (res.error) setEmailErr(res.error);
+        else if (res.needsVerification) {
+          setEmailMsg(`Verification link sent to ${email.trim()}. Tap the link in your email to finish signing in.`);
+        }
+      } else {
+        const res = await signInWithEmail(email, password);
+        if (res.error) setEmailErr(res.error);
+      }
+    } finally {
+      setEmailBusy(false);
     }
   };
 
@@ -218,6 +259,20 @@ export default function Login() {
             <span>{busy ? 'Connecting to Google…' : 'Continue with Google'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setEmailErr(null);
+              setEmailMsg(null);
+              setAuthMode('signin');
+              setEmailOpen(true);
+            }}
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-card/90 px-5 py-3.5 text-sm font-semibold text-white active:bg-card2"
+          >
+            <Mail size={17} className="text-accent" />
+            Continue with Email
+          </button>
+
           <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-muted">
             <span className="inline-flex items-center gap-1"><Lock size={11} className="text-accent" /> Private sync</span>
             <span className="inline-flex items-center gap-1"><WifiOff size={11} className="text-accent" /> Works offline in gym</span>
@@ -225,6 +280,91 @@ export default function Login() {
           </div>
         </footer>
       </div>
+
+      <Sheet
+        open={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        title={authMode === 'signup' ? 'Create account' : authMode === 'reset' ? 'Reset password' : 'Sign in with Email'}
+      >
+        {authMode !== 'reset' && (
+          <div className="mb-4 grid grid-cols-2 rounded-xl bg-card2 p-1 text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => { setAuthMode('signin'); setEmailErr(null); setEmailMsg(null); }}
+              className={cx('rounded-lg py-2 transition', authMode === 'signin' ? 'bg-card text-white' : 'text-muted')}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('signup'); setEmailErr(null); setEmailMsg(null); }}
+              className={cx('rounded-lg py-2 transition', authMode === 'signup' ? 'bg-card text-white' : 'text-muted')}
+            >
+              Create account
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={submitEmail} className="space-y-3">
+          {authMode === 'signup' && (
+            <div>
+              <div className="mb-1 text-xs text-muted">First name (optional)</div>
+              <input className="input" placeholder="e.g. Sam" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
+            </div>
+          )}
+          <div>
+            <div className="mb-1 text-xs text-muted">Email</div>
+            <input className="input" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+          </div>
+          {authMode !== 'reset' && (
+            <div>
+              <div className="mb-1 text-xs text-muted">Password</div>
+              <input
+                className="input"
+                type="password"
+                placeholder={authMode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                required
+              />
+            </div>
+          )}
+
+          {emailErr && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">{emailErr}</div>}
+          {emailMsg && <div className="rounded-xl border border-accent/40 bg-accent-dim p-3 text-xs text-white/95">✉️ {emailMsg}</div>}
+
+          <Button type="submit" size="lg" className="w-full" disabled={emailBusy}>
+            {emailBusy
+              ? 'Please wait…'
+              : authMode === 'signup'
+                ? 'Create account'
+                : authMode === 'reset'
+                  ? 'Send reset link'
+                  : 'Sign in'}
+          </Button>
+
+          <div className="pt-1 text-center">
+            {authMode === 'signin' ? (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('reset'); setEmailErr(null); setEmailMsg(null); }}
+                className="text-xs text-muted underline"
+              >
+                Forgot password?
+              </button>
+            ) : authMode === 'reset' ? (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signin'); setEmailErr(null); setEmailMsg(null); }}
+                className="text-xs text-muted underline"
+              >
+                Back to sign in
+              </button>
+            ) : null}
+          </div>
+        </form>
+      </Sheet>
     </div>
   );
 }

@@ -24,9 +24,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Gym Tracker',
-        short_name: 'Gym',
-        description: 'Track your lifts, PRs and streaks.',
+        name: 'IronLog',
+        short_name: 'IronLog',
+        description: 'Track your lifts, macros, PRs and real muscle growth.',
         theme_color: '#0a0a0b',
         background_color: '#0a0a0b',
         display: 'standalone',

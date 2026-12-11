@@ -124,7 +124,7 @@ export default function Settings() {
       )}
 
       <div className="mt-6 text-center text-xs text-muted">
-        Gym Tracker v1 · Tip: tap <b>Share → Add to Home Screen</b> to install the app
+        IronLog v1 · Tip: tap <b>Share → Add to Home Screen</b> to install the app
       </div>
     </Page>
   );

@@ -1,6 +1,6 @@
 import type { CustomFoodRow, FoodItem } from '../types';
 import { db, saveRow } from './db';
-import { blobToBase64 } from './photos';
+import { blobToBase64, fnErrorMessage } from './photos';
 import { round } from './stats';
 import { supabase } from './supabase';
 
@@ -219,7 +219,7 @@ export async function analyzeNutritionLabel(photo: Blob): Promise<ScannedLabelRe
   if (!supabase) throw new Error('Connect Supabase + deploy the analyze-food function to scan labels with AI.');
   const image = await blobToBase64(photo);
   const { data, error } = await supabase.functions.invoke('analyze-food', { body: { mode: 'label', image, mime: 'image/jpeg' } });
-  if (error) throw new Error(error.message || 'Could not read nutrition label');
+  if (error) throw new Error(await fnErrorMessage(error, 'Could not read nutrition label'));
   if (data?.error) throw new Error(data.error);
   return data as ScannedLabelResult;
 }
@@ -251,7 +251,7 @@ export async function analyzeMealWithAI(opts: {
   const { data, error } = await supabase.functions.invoke('analyze-food', {
     body: { mode: 'meal', image, mime: 'image/jpeg', description: opts.description, oilLevel: opts.oilLevel },
   });
-  if (error) throw new Error(error.message || 'AI meal analysis failed');
+  if (error) throw new Error(await fnErrorMessage(error, 'AI meal analysis failed'));
   if (data?.error) throw new Error(data.error);
   return data as AIMealResult;
 }
