@@ -1,6 +1,7 @@
 import { Cloud, CloudOff, Download, LogOut, RefreshCw, Upload } from 'lucide-react';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { Stepper } from '../components/Stepper';
+import { InstallAppCard } from '../components/InstallPrompt';
 import { Button, Card, Chip, Header, Page, SectionTitle } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { saveRow } from '../lib/db';
@@ -111,6 +112,9 @@ export default function Settings() {
       <SectionTitle>Check-ins</SectionTitle>
       <CheckinPrefs />
 
+      <SectionTitle>Install app</SectionTitle>
+      <InstallAppCard placement="settings" />
+
       <SectionTitle>Backup</SectionTitle>
       <Card className="space-y-2">
         <Button variant="secondary" className="w-full" onClick={doExport}><Download size={18} /> Export backup (JSON)</Button>
@@ -124,7 +128,7 @@ export default function Settings() {
       )}
 
       <div className="mt-6 text-center text-xs text-muted">
-        Korsen v1 · Tip: tap <b>Share → Add to Home Screen</b> to install the app
+        Korsen v1 · Offline-first fitness &amp; nutrition tracker
       </div>
     </Page>
   );

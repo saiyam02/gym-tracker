@@ -7,6 +7,7 @@ import { GetStarted, type SetupItem } from '../components/GetStarted';
 import { CheckinNudges, WeightJumpPrompt } from '../components/CheckinNudges';
 import { MorningCheckinSheet, ProgressCheckinSheet, WeeklyCheckinSheet } from '../components/CheckinSheets';
 import { ShareProgressSheet } from '../components/ShareProgressSheet';
+import { InAppBrowserBanner, InstallAppCard } from '../components/InstallPrompt';
 import { HealthStep, LifestyleStep, TargetStep } from '../components/ProfileSteps';
 import { detectWeightJump, dueCheckins, type CheckinKind } from '../lib/checkins';
 import type { SettingsRow } from '../types';
@@ -121,6 +122,9 @@ export default function Home() {
           {streak.thisWeekCount >= goal ? 'Weekly goal smashed! 🎉' : lastDays === 0 ? 'Nice work today!' : 'Ready to lift?'}
         </h1>
       </div>
+
+      <InAppBrowserBanner className="mt-3" />
+      <InstallAppCard placement="home" />
 
       {lastDays != null && lastDays >= WELCOME_BACK_DAYS && (
         <Card className="mt-4 border-accent/40 bg-accent-dim">

@@ -1,5 +1,6 @@
 import { Check, Flame, Lock, Mail, Sparkles, Trophy, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { InAppBrowserBanner } from '../components/InstallPrompt';
 import { Button, cx, Sheet } from '../components/ui';
 import { useAuth } from '../lib/auth';
 
@@ -165,6 +166,8 @@ export default function Login() {
             Free & Offline-First
           </span>
         </header>
+
+        <InAppBrowserBanner className="mt-3" />
 
         {/* Hero copy + Interactive Live Showcase */}
         <main className="my-auto py-5">

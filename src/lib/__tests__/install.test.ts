@@ -1,0 +1,67 @@
+import './setup';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { detectPlatform, dismissInstallCard, isInstallDismissed } from '../install';
+
+describe('smart OS-aware PWA install & in-app browser detection', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('detects iPhone Safari, iPadOS Safari, and iOS Chrome accurately', () => {
+    const iphoneSafari = detectPlatform(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      false,
+      5,
+    );
+    expect(iphoneSafari).toEqual({ os: 'ios', installed: false, inAppBrowser: null, isIosNonSafari: false });
+
+    const ipadDesktopUa = detectPlatform(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      false,
+      5,
+    );
+    expect(ipadDesktopUa.os).toBe('ios');
+
+    const iosChrome = detectPlatform(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1',
+      false,
+      5,
+    );
+    expect(iosChrome.os).toBe('ios');
+    expect(iosChrome.isIosNonSafari).toBe(true);
+    expect(iosChrome.inAppBrowser).toBeNull();
+  });
+
+  it('detects Android Chrome and standalone installed state', () => {
+    const androidChrome = detectPlatform(
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      false,
+      5,
+    );
+    expect(androidChrome).toEqual({ os: 'android', installed: false, inAppBrowser: null, isIosNonSafari: false });
+
+    const installedPwa = detectPlatform(
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      true,
+      5,
+    );
+    expect(installedPwa.installed).toBe(true);
+  });
+
+  it('detects Reddit, Instagram, WhatsApp, TikTok, Facebook & LinkedIn in-app browsers', () => {
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Reddit/Version 2026.4', false, 5).inAppBrowser).toBe('Reddit');
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Instagram 350.0.0', false, 5).inAppBrowser).toBe('Instagram');
+    expect(detectPlatform('Mozilla/5.0 (Linux; Android 14) WhatsApp/2.24.20', false, 5).inAppBrowser).toBe('WhatsApp');
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) BytedanceWebview/d8a21c6', false, 5).inAppBrowser).toBe('TikTok');
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) [FBAN/FBIOS;FBAV/480.0]', false, 5).inAppBrowser).toBe('Facebook');
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) LinkedInApp/9.29', false, 5).inAppBrowser).toBe('LinkedIn');
+  });
+
+  it('respects the 7-day dismiss cooldown without nagging', () => {
+    const t0 = 1_700_000_000_000;
+    expect(isInstallDismissed(t0)).toBe(false);
+    dismissInstallCard(t0);
+    expect(isInstallDismissed(t0 + 3 * 864e5)).toBe(true);
+    expect(isInstallDismissed(t0 + 8 * 864e5)).toBe(false);
+  });
+});

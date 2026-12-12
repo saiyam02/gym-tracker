@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { getDemoShareRecord } from '../lib/demoShare';
 import { fetchPublicShare, type PublicShareRecord, type PublicShareSnapshot } from '../lib/share';
 import { fmtMuscle, fmtVolume, round, toDisplay } from '../lib/stats';
+import { InAppBrowserBanner } from '../components/InstallPrompt';
 import { Button, cx } from '../components/ui';
 
 function fmtSignedWeight(kg: number, unit: 'kg' | 'lb') {
@@ -238,6 +239,8 @@ export default function PublicShare() {
             {session ? 'Open app' : 'Start tracking'} <ArrowRight size={12} />
           </button>
         </header>
+
+        <InAppBrowserBanner className="mb-3" />
 
         {/* 1. HERO PROGRESS CARD */}
         <section className="rounded-3xl border border-line bg-card/95 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
