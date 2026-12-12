@@ -126,11 +126,14 @@ export function buildShareSnapshot(stats: StatsData, timeframe: ShareTimeframe, 
 
   // Determine honest date range from actual data or selected window
   const earliestTimes: number[] = [];
-  if (workouts.length) earliestTimes.push(new Date(workouts[workouts.length - 1].started_at).getTime());
-  if (foodDays.length) earliestTimes.push(new Date(foodDays[0].id + 'T12:00:00').getTime());
+  const pushValid = (ms: number) => {
+    if (Number.isFinite(ms)) earliestTimes.push(ms);
+  };
+  if (workouts.length) pushValid(new Date(workouts[workouts.length - 1].started_at).getTime());
+  if (foodDays.length) pushValid(new Date(foodDays[0].id + 'T12:00:00').getTime());
   if (stats.comp?.trend.length) {
-    const firstTrend = stats.comp.trend.find((p) => !cutoffDay || p.date >= cutoffDay);
-    if (firstTrend) earliestTimes.push(new Date(firstTrend.date + 'T12:00:00').getTime());
+    const firstTrend = stats.comp.trend.find((p) => !cutoffDay || dayKey(p.date) >= cutoffDay);
+    if (firstTrend) pushValid(new Date(firstTrend.date).getTime());
   }
   const startDate = meta.days != null
     ? new Date(cutoffMs)
@@ -258,7 +261,7 @@ export function buildShareSnapshot(stats: StatsData, timeframe: ShareTimeframe, 
   // 4. Body progress (STRICTLY deltas — never exact weight or photos)
   if (privacy.showBodyDelta) {
     const trendAll = stats.comp?.trend ?? [];
-    const trendWindow = cutoffDay ? trendAll.filter((p) => p.date >= cutoffDay) : trendAll;
+    const trendWindow = cutoffDay ? trendAll.filter((p) => dayKey(p.date) >= cutoffDay) : trendAll;
     const weightDeltaKg = trendWindow.length >= 2
       ? round(trendWindow[trendWindow.length - 1].trend - trendWindow[0].trend, 1)
       : null;

@@ -19,6 +19,13 @@ describe('Share Progress snapshots — math consistency & strict privacy', () =>
     const s90 = buildShareSnapshot(persona, '90d', ALL_ON);
     const sAll = buildShareSnapshot(persona, 'all', ALL_ON);
 
+    // Date ranges must always be valid formatted dates across every timeframe
+    for (const s of [s30, s90, sAll]) {
+      expect(s.dateRange).not.toContain('Invalid');
+      expect(s.dateRange).not.toContain('NaN');
+      expect(s.dateRange.length).toBeGreaterThan(5);
+    }
+
     expect(s30.workouts!.count).toBeLessThanOrEqual(s90.workouts!.count);
     expect(s90.workouts!.count).toBeLessThanOrEqual(sAll.workouts!.count);
 
