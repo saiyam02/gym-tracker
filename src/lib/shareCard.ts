@@ -340,7 +340,7 @@ export async function renderStoryCard(
     ctx.font = `700 20px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('BODY PROGRESS (CHANGE ONLY)', PAD + 30, y + 26);
+    ctx.fillText('BODY RECOMP', PAD + 30, y + 26);
 
     let mx = PAD + 30;
     if (snapshot.body.weightDeltaKg != null) {
@@ -349,8 +349,12 @@ export async function renderStoryCard(
       ctx.fillText(fmtSignedWeight(snapshot.body.weightDeltaKg, snapshot.unit), mx, y + 72);
       ctx.fillStyle = MUTED;
       ctx.font = `600 22px ${FONT}`;
-      ctx.fillText('Weight change', mx, y + 134);
-      mx += 280;
+      ctx.fillText(
+        snapshot.body.weightDeltaKg < -0.05 ? 'Body weight lost' : snapshot.body.weightDeltaKg > 0.05 ? 'Body weight gained' : 'Body weight',
+        mx,
+        y + 134,
+      );
+      mx += 290;
     }
     if (snapshot.body.muscleGainKg != null) {
       ctx.fillStyle = ACCENT;
@@ -358,7 +362,7 @@ export async function renderStoryCard(
       ctx.fillText(fmtMuscle(snapshot.body.muscleGainKg, snapshot.unit, true), mx, y + 72);
       ctx.fillStyle = MUTED;
       ctx.font = `600 22px ${FONT}`;
-      ctx.fillText('Est. muscle gained', mx, y + 134);
+      ctx.fillText('Est. lean muscle', mx, y + 134);
     }
 
     // Draw normalized delta sparkline on right side if >= 2 points

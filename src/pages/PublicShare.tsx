@@ -1,4 +1,4 @@
-import { ArrowRight, Flame, Lock, Trophy } from 'lucide-react';
+import { ArrowRight, Flame, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
@@ -45,34 +45,50 @@ function MiniRing({ value, goal, paused }: { value: number; goal: number; paused
   );
 }
 
-function DeltaSparkline({ points }: { points: number[] }) {
+function WeightTrendChart({ points, endLabel }: { points: number[]; endLabel: string }) {
   if (points.length < 2) return null;
-  const w = 220;
-  const h = 48;
-  const pad = 6;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = Math.max(0.2, max - min);
+  const w = 320;
+  const h = 64;
+  const padX = 6;
+  const padY = 10;
+  const min = Math.min(0, ...points);
+  const max = Math.max(0, ...points);
+  const span = Math.max(0.4, max - min);
+  const toY = (v: number) => padY + (1 - (v - min) / span) * (h - padY * 2);
   const coords = points.map((v, i) => ({
-    x: pad + (i / (points.length - 1)) * (w - pad * 2),
-    y: pad + (1 - (v - min) / span) * (h - pad * 2),
+    x: padX + (i / (points.length - 1)) * (w - padX * 2),
+    y: toY(v),
   }));
+  const zeroY = toY(0);
   const d = coords.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
   const area = `${d} L ${coords[coords.length - 1].x.toFixed(1)} ${h} L ${coords[0].x.toFixed(1)} ${h} Z`;
   const last = coords[coords.length - 1];
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-12 w-full overflow-visible" aria-hidden>
-      <defs>
-        <linearGradient id="korsenDeltaFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#c6f432" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#c6f432" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill="url(#korsenDeltaFill)" />
-      <path d={d} fill="none" stroke="#c6f432" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={last.x} cy={last.y} r="4" fill="#c6f432" />
-    </svg>
+    <div className="mt-3 pt-2.5 border-t border-line/60">
+      <div className="mb-1 flex items-center justify-between text-[10px] text-muted">
+        <span>Weight trend from Day 1</span>
+        <span className="font-semibold text-accent">{endLabel}</span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-14 w-full overflow-visible" aria-hidden>
+        <defs>
+          <linearGradient id="korsenDeltaFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#c6f432" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#c6f432" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {/* Dashed Day 1 baseline (0 change) */}
+        <line x1={padX} y1={zeroY} x2={w - padX} y2={zeroY} stroke="#3a3a46" strokeWidth="1" strokeDasharray="3 3" />
+        <path d={area} fill="url(#korsenDeltaFill)" />
+        <path d={d} fill="none" stroke="#c6f432" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx={coords[0].x} cy={coords[0].y} r="3" fill="#8e8e9a" />
+        <circle cx={last.x} cy={last.y} r="4.5" fill="#c6f432" />
+      </svg>
+      <div className="mt-0.5 flex justify-between text-[10px] text-muted/80">
+        <span>Day 1</span>
+        <span>Today</span>
+      </div>
+    </div>
   );
 }
 
@@ -191,7 +207,10 @@ export default function PublicShare() {
     headlineStats.push({ value: String(snap.strength.totalPRs), label: 'PRs hit 🏆' });
   }
   if (headlineStats.length < 3 && snap.body?.weightDeltaKg != null) {
-    headlineStats.push({ value: fmtSignedWeight(snap.body.weightDeltaKg, snap.unit), label: 'Weight Δ' });
+    headlineStats.push({
+      value: fmtSignedWeight(snap.body.weightDeltaKg, snap.unit),
+      label: snap.body.weightDeltaKg < -0.05 ? 'Weight lost' : snap.body.weightDeltaKg > 0.05 ? 'Weight gained' : 'Weight',
+    });
   }
 
   const hasWorkoutRings = !!snap.workouts?.weeks.length;
@@ -199,10 +218,6 @@ export default function PublicShare() {
   const hasBody = !!snap.body && (snap.body.weightDeltaKg != null || snap.body.muscleGainKg != null);
   const hasPRs = !!snap.strength && snap.strength.topPRs.length > 0;
   const hasBadges = !!snap.badges && snap.badges.length > 0;
-
-  // One-line human summary under the name
-  const subParts: string[] = [snap.timeframeLabel];
-  if (snap.dateRange) subParts.push(snap.dateRange);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-bg text-white">
@@ -236,7 +251,7 @@ export default function PublicShare() {
           <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight">
             {snap.displayName}&apos;s {snap.timeframe === 'all' ? 'Journey' : snap.timeframeLabel.replace('Last ', '')}
           </h1>
-          <p className="mt-0.5 text-xs text-muted">{subParts[0]} of real logged workouts &amp; nutrition</p>
+          <p className="mt-0.5 text-xs text-muted">Workouts &amp; nutrition tracked on Korsen</p>
 
           {/* 3 clean headline stats */}
           {headlineStats.length > 0 && (
@@ -258,33 +273,44 @@ export default function PublicShare() {
             </div>
           )}
 
-          {/* Integrated Body Delta strip (no separate bloated card) */}
+          {/* Body Recomp strip with clear labels + Day 1 → Today weight trend */}
           {hasBody && snap.body && (
             <div className="mt-4 rounded-2xl border border-line/70 bg-bg/60 p-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
-                    Body change <span className="inline-flex items-center gap-0.5 text-muted/80"><Lock size={9} /> Δ only</span>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                {snap.body.muscleGainKg != null && snap.body.weightDeltaKg != null ? 'Body Recomp' : 'Body Progress'}
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-3">
+                {snap.body.weightDeltaKg != null && (
+                  <div>
+                    <div className="text-xl font-extrabold leading-none tabular-nums">
+                      {fmtSignedWeight(snap.body.weightDeltaKg, snap.unit)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted">
+                      {snap.body.weightDeltaKg < -0.05
+                        ? 'Body weight lost'
+                        : snap.body.weightDeltaKg > 0.05
+                          ? 'Body weight gained'
+                          : 'Body weight maintained'}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                    {snap.body.weightDeltaKg != null && (
-                      <span className="text-lg font-extrabold tabular-nums">
-                        {fmtSignedWeight(snap.body.weightDeltaKg, snap.unit)}
-                      </span>
-                    )}
-                    {snap.body.muscleGainKg != null && (
-                      <span className="text-sm font-bold text-accent tabular-nums">
-                        {fmtMuscle(snap.body.muscleGainKg, snap.unit, true)} muscle
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {snap.body.deltaCurve.length >= 2 && (
-                  <div className="w-28 shrink-0">
-                    <DeltaSparkline points={snap.body.deltaCurve} />
+                )}
+                {snap.body.muscleGainKg != null && (
+                  <div>
+                    <div className="text-xl font-extrabold leading-none text-accent tabular-nums">
+                      {fmtMuscle(snap.body.muscleGainKg, snap.unit, true)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted">Est. lean muscle</div>
                   </div>
                 )}
               </div>
+
+              {snap.body.weightDeltaKg != null && snap.body.deltaCurve.length >= 2 && (
+                <WeightTrendChart
+                  points={snap.body.deltaCurve}
+                  endLabel={fmtSignedWeight(snap.body.weightDeltaKg, snap.unit)}
+                />
+              )}
             </div>
           )}
         </section>

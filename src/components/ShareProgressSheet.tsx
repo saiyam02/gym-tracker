@@ -397,7 +397,7 @@ export function ShareProgressSheet({
             <ToggleRow
               checked={privacy.showBodyDelta}
               onChange={() => toggle('showBodyDelta')}
-              title="Body progress (change only)"
+              title="Body recomp (weight & muscle)"
               sub={`${bodyWeightSub} · Exact weight & photos stay private`}
             />
             <ToggleRow
