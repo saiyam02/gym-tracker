@@ -24,8 +24,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'IronLog',
-        short_name: 'IronLog',
+        name: 'Korsen',
+        short_name: 'Korsen',
         description: 'Track your lifts, macros, PRs and real muscle growth.',
         theme_color: '#0a0a0b',
         background_color: '#0a0a0b',

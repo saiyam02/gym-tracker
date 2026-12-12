@@ -151,7 +151,7 @@ export default function Login() {
             </div>
             <div>
               <div className="text-base font-extrabold tracking-tight">
-                Iron<span className="text-accent">Log</span>
+                Korsen<span className="text-accent">.</span>
               </div>
               <div className="text-[10px] font-medium uppercase tracking-wider text-muted">Lift · Fuel · Transform</div>
             </div>

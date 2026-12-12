@@ -386,7 +386,7 @@ export default function Onboarding({ settings, onFinish, preview }: { settings: 
                 className="w-full shadow-[0_0_28px_rgba(198,244,50,0.3)]"
                 onClick={finish}
               >
-                Start using IronLog <ArrowRight size={18} />
+                Start using Korsen <ArrowRight size={18} />
               </Button>
               <Button
                 variant="secondary"
