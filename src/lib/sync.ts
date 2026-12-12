@@ -167,11 +167,20 @@ export function startSyncLoop() {
 /** Wipe local data (used on sign-out or account switch so the next user starts clean). */
 export async function clearLocal() {
   await Promise.all([...SYNC_TABLES.map((t) => db.table(t).clear()), db.kv.clear(), db.photos.clear()]);
-  for (const k of Object.keys(localStorage)) {
-    if (/^(onboard:|nudge:|checkin:|jump:|rest-timer)/.test(k)) localStorage.removeItem(k);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const toRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && /^(onboard:|nudge:|checkin:|jump:|rest-timer|korsen:)/.test(k)) toRemove.push(k);
+      }
+      for (const k of toRemove) localStorage.removeItem(k);
+    }
+  } catch {
+    /* ignore */
   }
   try {
-    sessionStorage.clear();
+    if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
   } catch {
     /* ignore */
   }

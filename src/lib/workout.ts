@@ -1,3 +1,4 @@
+import { LIBRARY_MAP } from '../data/exercises';
 import type { ActiveWorkout, Exercise, RoutineRow, WorkoutRow, WorkoutSet } from '../types';
 import { db, getActive, saveRow, setActive, SYNC_TABLES, uid } from './db';
 import { daysSince, detectPRs, lastSession, roundTo, type PR } from './stats';
@@ -55,10 +56,15 @@ export function prefillNextSet(
   };
 }
 
-export async function startWorkout(opts: { routine?: RoutineRow; repeat?: WorkoutRow; history: WorkoutRow[] }) {
+export async function startWorkout(opts: {
+  routine?: RoutineRow;
+  repeat?: WorkoutRow;
+  history: WorkoutRow[];
+  typeOf?: (id: string) => Exercise['type'];
+}) {
   const existing = await getActive();
   if (existing) return existing;
-  const { history } = opts;
+  const { history, typeOf } = opts;
   const routine: RoutineRow | undefined = opts.routine ?? (opts.repeat && {
     id: '', name: opts.repeat.name, deleted: false, updated_at: '',
     exercises: opts.repeat.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: Math.max(1, e.sets.filter((s) => !s.warmup).length) })),
@@ -71,7 +77,7 @@ export async function startWorkout(opts: { routine?: RoutineRow; repeat?: Workou
     started_at: now.toISOString(),
     exercises: (routine?.exercises ?? []).map((re) => ({
       exerciseId: re.exerciseId,
-      sets: [prefillNextSet(re.exerciseId, [], history)],
+      sets: [prefillNextSet(re.exerciseId, [], history, typeOf?.(re.exerciseId) ?? LIBRARY_MAP[re.exerciseId]?.type)],
       targetSets: re.sets,
     })),
   };
