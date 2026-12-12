@@ -117,6 +117,10 @@ export default function Login() {
   };
 
   const slide = SLIDES[active];
+  const refName =
+    new URLSearchParams(window.location.search).get('ref')?.trim() ||
+    sessionStorage.getItem('korsen:ref_name')?.trim() ||
+    null;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-bg text-white">
@@ -164,6 +168,13 @@ export default function Login() {
 
         {/* Hero copy + Interactive Live Showcase */}
         <main className="my-auto py-5">
+          {refName && (
+            <div className="mb-3 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/35 bg-accent/12 px-3 py-1 text-xs font-semibold text-accent">
+                🔥 Inspired by {refName}&apos;s progress? Start yours free
+              </span>
+            </div>
+          )}
           <div className="text-center">
             <h1 className="text-[30px] font-extrabold leading-[1.12] tracking-tight sm:text-4xl">
               Stop guessing.

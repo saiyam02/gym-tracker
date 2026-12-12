@@ -1,8 +1,9 @@
-import { ChevronRight } from 'lucide-react';
-import { useEffect } from 'react';
+import { ChevronRight, Share2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Consistency } from '../components/Consistency';
+import { ShareProgressSheet } from '../components/ShareProgressSheet';
 import { Card, Empty, Header, Page, SectionTitle, Stat, cx } from '../components/ui';
 import { fmtDuration, fmtVolume, round, volumeComparison, weekStart, weekStats, workoutVolume } from '../lib/stats';
 import { useStats } from '../lib/useStats';
@@ -10,7 +11,9 @@ import { useStats } from '../lib/useStats';
 export default function Progress() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { workouts, prsByWorkout, streak, badges, settings, foodDays, pausedDays } = useStats();
+  const stats = useStats();
+  const { workouts, prsByWorkout, streak, badges, settings, foodDays, pausedDays } = stats;
+  const [shareOpen, setShareOpen] = useState(false);
   const unit = settings.unit;
 
   useEffect(() => {
@@ -34,7 +37,17 @@ export default function Progress() {
 
   return (
     <Page>
-      <Header title="Progress" />
+      <Header
+        title="Progress"
+        right={
+          <button
+            onClick={() => setShareOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/12 px-3 py-1.5 text-xs font-bold text-accent active:scale-95"
+          >
+            <Share2 size={14} /> Share
+          </button>
+        }
+      />
       {workouts.length === 0 ? (
         <Empty emoji="📈" title="Your progress will show up here">Finish your first workout to start building your stats.</Empty>
       ) : (
@@ -115,6 +128,7 @@ export default function Progress() {
         </div>
         <ChevronRight className="text-muted" />
       </Card>
+      <ShareProgressSheet open={shareOpen} onClose={() => setShareOpen(false)} stats={stats} />
     </Page>
   );
 }

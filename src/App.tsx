@@ -23,6 +23,7 @@ const RoutineEdit = lazy(() => import('./pages/Routines').then((m) => ({ default
 const Library = lazy(() => import('./pages/Library'));
 const ExerciseDetail = lazy(() => import('./pages/ExerciseDetail'));
 const Progress = lazy(() => import('./pages/Progress'));
+const PublicShare = lazy(() => import('./pages/PublicShare'));
 const Settings = lazy(() => import('./pages/Settings'));
 
 function ScrollToTop() {
@@ -128,7 +129,17 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Shell />
+        <Routes>
+          <Route
+            path="/p/:slug"
+            element={
+              <Suspense fallback={<Splash />}>
+                <PublicShare />
+              </Suspense>
+            }
+          />
+          <Route path="*" element={<Shell />} />
+        </Routes>
       </AuthProvider>
     </BrowserRouter>
   );

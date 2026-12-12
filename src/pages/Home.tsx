@@ -1,4 +1,4 @@
-import { ArrowRight, Lock, Play, Plus, Settings as Gear, Trophy } from 'lucide-react';
+import { ArrowRight, Lock, Play, Plus, Settings as Gear, Share2, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Consistency } from '../components/Consistency';
@@ -6,6 +6,7 @@ import { BodySummaryCard } from '../components/BodySummaryCard';
 import { GetStarted, type SetupItem } from '../components/GetStarted';
 import { CheckinNudges, WeightJumpPrompt } from '../components/CheckinNudges';
 import { MorningCheckinSheet, ProgressCheckinSheet, WeeklyCheckinSheet } from '../components/CheckinSheets';
+import { ShareProgressSheet } from '../components/ShareProgressSheet';
 import { HealthStep, LifestyleStep, TargetStep } from '../components/ProfileSteps';
 import { detectWeightJump, dueCheckins, type CheckinKind } from '../lib/checkins';
 import type { SettingsRow } from '../types';
@@ -51,7 +52,7 @@ export default function Home() {
   const lastWeight = [...rawBodyLogs].reverse().find((l) => l.weight_kg != null)?.weight_kg ?? null;
 
   // sheets opened from the checklist / check-in cards
-  const [sheet, setSheet] = useState<null | 'target' | 'lifestyle' | 'health' | CheckinKind>(null);
+  const [sheet, setSheet] = useState<null | 'target' | 'lifestyle' | 'health' | 'share' | CheckinKind>(null);
   const close = () => setSheet(null);
 
   // "Finish setup" checklist: optional steps skipped during onboarding
@@ -111,7 +112,10 @@ export default function Home() {
   return (
     <Page>
       <div className="relative pt-2">
-        <button onClick={() => nav('/settings')} className="absolute right-0 top-2 rounded-full bg-card p-2 text-muted active:bg-card2" aria-label="Settings"><Gear size={20} /></button>
+        <div className="absolute right-0 top-2 flex items-center gap-1.5">
+          <button onClick={() => setSheet('share')} className="rounded-full bg-card p-2 text-accent active:bg-card2" aria-label="Share progress"><Share2 size={19} /></button>
+          <button onClick={() => nav('/settings')} className="rounded-full bg-card p-2 text-muted active:bg-card2" aria-label="Settings"><Gear size={20} /></button>
+        </div>
         <div className="text-sm text-muted">{greet}{firstName ? `, ${firstName}` : ''} 👋</div>
         <h1 className="text-2xl font-bold tracking-tight">
           {streak.thisWeekCount >= goal ? 'Weekly goal smashed! 🎉' : lastDays === 0 ? 'Nice work today!' : 'Ready to lift?'}
@@ -314,6 +318,7 @@ export default function Home() {
       <Sheet open={sheet === 'health'} onClose={close} title="🩺 Health & safety">
         {sheet === 'health' && <HealthStep compact settings={settings} onDone={close} preview={preview} />}
       </Sheet>
+      <ShareProgressSheet open={sheet === 'share'} onClose={close} stats={stats} />
     </Page>
   );
 }
