@@ -185,7 +185,7 @@ export default function PublicShare() {
           Track your own workouts, nutrition, and real body progress free on Korsen.
         </p>
         <Button className="mt-5" onClick={() => joinApp()}>
-          {session ? 'Open Korsen' : 'Start tracking free'} <ArrowRight size={16} />
+          {session ? 'Open Korsen' : 'Start tracking'} <ArrowRight size={16} />
         </Button>
       </div>
     );
@@ -235,7 +235,7 @@ export default function PublicShare() {
             onClick={() => joinApp(snap.displayName)}
             className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/12 px-3 py-1.5 text-xs font-bold text-accent active:scale-95"
           >
-            {session ? 'Open app' : 'Try Korsen free'} <ArrowRight size={12} />
+            {session ? 'Open app' : 'Start tracking'} <ArrowRight size={12} />
           </button>
         </header>
 
@@ -406,10 +406,10 @@ export default function PublicShare() {
         {/* 3. CLEAN, INTRIGUING JOIN CARD */}
         <section className="mt-4 rounded-3xl border border-accent/35 bg-gradient-to-b from-accent/12 to-card p-5 text-center">
           <div className="text-lg font-extrabold tracking-tight">
-            {session ? 'Share your own Korsen card' : 'Track yours — completely free.'}
+            {session ? 'Share your own Korsen card' : 'Start your own log.'}
           </div>
           <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted">
-            1-tap workout logging, AI meal scan, and honest muscle &amp; weight trends. Offline-first, zero clutter.
+            1-tap workout logging, AI meal scan &amp; body recomp trends. 100% free — no subscriptions or paywalls.
           </p>
           <Button
             size="lg"
@@ -419,7 +419,7 @@ export default function PublicShare() {
             {session ? 'Go to my Progress' : 'Start my Korsen log'} <ArrowRight size={17} />
           </Button>
           {!session && (
-            <div className="mt-2 text-[11px] text-muted">Takes 45 seconds · Private by default</div>
+            <div className="mt-2 text-[11px] text-muted">45-sec setup · Offline-first · Private by default</div>
           )}
         </section>
       </div>
