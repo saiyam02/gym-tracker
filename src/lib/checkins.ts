@@ -158,7 +158,7 @@ export function detectWeightJump(logsAsc: BodyLogRow[], events: LifeEventRow[]) 
   const from = dayKey(new Date(t - 4 * DAY));
   const to = dayKey(latest.date);
   if (events.some((e) => e.date >= from && e.date <= to)) return null;
-  if (localStorage.getItem(`jump:dismissed:${latest.id}`)) return null;
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(`jump:dismissed:${latest.id}`)) return null;
   return { log: latest, jump };
 }
 

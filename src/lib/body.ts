@@ -262,7 +262,10 @@ const EXP_MONTHLY_PCT: Record<TrainingExperience, number[]> = {
  * Also computes counterfactual "Potential vs. Gained" and exact limiters ONLY from data the user logged.
  */
 export function muscleModel(input: MuscleModelInput): MuscleEstimate {
-  const { workoutsDesc, prsByWorkout, getExercise, sex, age, weightKg, experience, bodyLogsAsc, nutritionByWeek, tdeeKcal, sleepByWeek } = input;
+  const {
+    workoutsDesc, prsByWorkout, getExercise, sex, age, weightKg, experience,
+    bodyLogsAsc = [], nutritionByWeek, tdeeKcal, sleepByWeek,
+  } = input;
   const refKg = Math.min(100, Math.max(45, weightKg));
   const ageFactor = age == null ? 1 : age >= 60 ? 0.55 : age >= 50 ? 0.7 : age >= 40 ? 0.85 : 1;
   const sexFactor = sex === 'female' ? 0.5 : 1;
@@ -281,6 +284,17 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
   const first = weekStart(asc[0].started_at).getTime();
   const now = weekStart(new Date()).getTime();
   const WEEK = 7 * 864e5;
+  // DST-safe week stepping: a fixed 7-day ms step drifts ±1h across clock changes and misses Map keys!
+  const nextWeekMs = (k: number) => {
+    const d = new Date(k);
+    d.setDate(d.getDate() + 7);
+    return weekStart(d).getTime();
+  };
+  const prevWeekMs = (k: number) => {
+    const d = new Date(k);
+    d.setDate(d.getDate() - 7);
+    return weekStart(d).getTime();
+  };
 
   // Aggregate strength working sets per muscle group (with fractional credit for compounds)
   // Muscle-mass share sums to 1.0 so training only 1 muscle (e.g. arms) can't claim full-body gains.
@@ -374,7 +388,7 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
   const targetProteinG = Math.min(weightKg, 95) * 1.6;
   const byWeek: MuscleEstimate['byWeek'] = [];
 
-  for (let k = first, i = 0; k <= now + 1; k += WEEK, i++) {
+  for (let k = first, i = 0; k <= now + 1; k = nextWeekMs(k), i++) {
     const entry = { week: k, total, gain: 0, days: [...(dayTimes.get(k)?.values() ?? [])] };
     byWeek.push(entry);
 
@@ -382,7 +396,11 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
     const nDays = weekDays.get(k)?.size ?? 0;
     if (sets === 0) {
       offStreak++;
-      if (offStreak > 3) total = Math.max(0, total - 0.05);
+      if (offStreak > 3) {
+        const loss = Math.min(total, 0.05);
+        total -= loss;
+        entry.gain = -loss;
+      }
       continue;
     }
 
@@ -409,12 +427,12 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
 
     // 2. Progressive overload (PR within last 4 weeks; first 2 active weeks not penalized)
     let overloadFactor = 0.7;
-    for (let j = 0; j < 4; j++) if (prWeeks.has(k - j * WEEK)) overloadFactor = 1;
+    for (let j = 0, pk = k; j < 4; j++, pk = prevWeekMs(pk)) if (prWeeks.has(pk)) overloadFactor = 1;
     if (activeWeeks <= 2) overloadFactor = 1;
     if (overloadFactor < 1) noPrWeeksCount++;
 
     // 3. Protein adequacy (ONLY if >= 3 complete food days logged this week)
-    const nut = nutritionByWeek.get(k);
+    const nut = nutritionByWeek?.get(k);
     let proteinFactor: number | null = null;
     if (nut && nut.days >= 3) {
       foodWeeksUsed++;
@@ -502,8 +520,20 @@ export function muscleModel(input: MuscleModelInput): MuscleEstimate {
     const w1 = b1.weight_kg ?? trendAtMs(new Date(b1.date).getTime()) ?? weightKg;
     const directDelta = w1 * (1 - b1.body_fat! / 100) - w0 * (1 - b0.body_fat! / 100);
     // Sanity-clamp direct lean-mass delta against biological bounds to filter water/tape noise
-    const clampedDirect = Math.max(Math.min(0, total * 0.25), Math.min(total * 1.45, directDelta));
-    total = Math.max(0, 0.65 * clampedDirect + 0.35 * total);
+    const preTotal = total;
+    const clampedDirect = Math.max(preTotal * 0.25, Math.min(preTotal * 1.45, directDelta));
+    total = Math.max(0, 0.65 * clampedDirect + 0.35 * preTotal);
+    // Keep weekly breakdown (byWeek & thisWeek) mathematically consistent with the blended total
+    if (preTotal > 0) {
+      const ratio = total / preTotal;
+      let running = 0;
+      for (const entry of byWeek) {
+        entry.total = running;
+        entry.gain *= ratio;
+        running += entry.gain;
+      }
+      thisWeek *= ratio;
+    }
   } else if (weightTrendWeeksUsed > 0 && foodWeeksUsed > 0) {
     tier = 3;
     tierLabel = 'Good est.';
