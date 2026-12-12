@@ -482,11 +482,11 @@ export async function renderStoryCard(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.font = `800 38px ${FONT}`;
-  ctx.fillText('Build your own proof on Korsen.', PAD + 38, footY + 32);
+  ctx.fillText('Start your own log on Korsen.', PAD + 38, footY + 32);
 
   ctx.font = `600 24px ${FONT}`;
   ctx.fillStyle = 'rgba(10,10,11,0.78)';
-  ctx.fillText('Log workouts · Scan meals with AI · Track real muscle — Free', PAD + 38, footY + 86);
+  ctx.fillText('Workouts · AI meal scan · Body recomp — 100% free', PAD + 38, footY + 86);
 
   if (linkDisplay) {
     ctx.font = `700 22px ${FONT}`;

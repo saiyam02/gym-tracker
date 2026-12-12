@@ -1,5 +1,7 @@
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -8,10 +10,9 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
-  RefreshCw,
   Share2,
   ShieldCheck,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -29,7 +30,7 @@ import {
   type StatsData,
 } from '../lib/share';
 import { renderStoryCard } from '../lib/shareCard';
-import { fmtMuscle, fmtVolume, round, toDisplay } from '../lib/stats';
+import { fmtMuscle, round, toDisplay } from '../lib/stats';
 import { cloudEnabled } from '../lib/supabase';
 import { Button, Chip, Sheet, cx } from './ui';
 
@@ -65,30 +66,29 @@ export function ShareProgressSheet({
     showBodyDelta: true,
     showBadges: true,
   }));
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const [existing, setExisting] = useState<PublicShareRecord | null>(null);
-  const [loadingShare, setLoadingShare] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [busyAction, setBusyAction] = useState<null | 'share' | 'link' | 'copyImg' | 'save' | 'manage'>(null);
+  const [doneBadge, setDoneBadge] = useState<null | 'link' | 'copyImg' | 'save'>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  const [cardPreviewUrl, setCardPreviewUrl] = useState<string | null>(null);
-  const [cardBusy, setCardBusy] = useState(false);
+  const [cardAsset, setCardAsset] = useState<{ blob: Blob; dataUrl: string } | null>(null);
+  const [rendering, setRendering] = useState(false);
 
-  // Sync default display name once user loads
   useEffect(() => {
     if (defaultName && !privacy.displayName) {
       setPrivacy((p) => ({ ...p, displayName: defaultName }));
     }
   }, [defaultName]);
 
-  // Load existing public share record when sheet opens
+  // Load existing public share silently when sheet opens
   useEffect(() => {
     if (!open || !user || !cloudEnabled) return;
     let alive = true;
-    setLoadingShare(true);
     setErr(null);
+    setToast(null);
     fetchMyShare(user.id)
       .then((rec) => {
         if (!alive) return;
@@ -107,11 +107,8 @@ export function ShareProgressSheet({
           }));
         }
       })
-      .catch((e) => {
-        if (alive) setErr(e instanceof Error ? e.message : 'Could not load share settings.');
-      })
-      .finally(() => {
-        if (alive) setLoadingShare(false);
+      .catch(() => {
+        /* silently ignore until user publishes */
       });
     return () => {
       alive = false;
@@ -123,16 +120,59 @@ export function ShareProgressSheet({
     [stats, timeframe, privacy],
   );
 
-  // Invalidate cached story card preview when user edits timeframe/privacy/link
-  useEffect(() => {
-    setCardPreviewUrl(null);
-  }, [snapshot, existing?.slug]);
-
-  const liveUrl = existing?.slug ? shareUrl(existing.slug) : null;
-  const linkShort = liveUrl ? liveUrl.replace(/^https?:\/\//, '') : undefined;
-
   const hasAnySection =
     privacy.showWorkouts || privacy.showStrength || privacy.showNutrition || privacy.showBodyDelta || privacy.showBadges;
+
+  const shownCount = [
+    privacy.showWorkouts,
+    privacy.showStrength,
+    privacy.showNutrition,
+    privacy.showBodyDelta,
+    privacy.showBadges,
+  ].filter(Boolean).length;
+
+  const liveUrl = existing?.slug ? shareUrl(existing.slug) : null;
+  const linkShort = liveUrl ? liveUrl.replace(/^https?:\/\//, '') : `${window.location.host}`;
+
+  // Automatically render live 9:16 Story Card preview whenever sheet is open or settings change
+  useEffect(() => {
+    if (!open || !hasAnySection) {
+      setCardAsset(null);
+      return;
+    }
+    let alive = true;
+    setRendering(true);
+    const t = setTimeout(() => {
+      renderStoryCard(snapshot, linkShort)
+        .then((res) => {
+          if (alive) setCardAsset(res);
+        })
+        .catch(() => {
+          if (alive) setCardAsset(null);
+        })
+        .finally(() => {
+          if (alive) setRendering(false);
+        });
+    }, 80);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [open, snapshot, linkShort, hasAnySection]);
+
+  const flashDone = (kind: 'link' | 'copyImg' | 'save', msg: string) => {
+    setDoneBadge(kind);
+    setToast(msg);
+    setTimeout(() => setDoneBadge((cur) => (cur === kind ? null : cur)), 2200);
+  };
+
+  /** Silently creates or updates the user's live /p/<slug> link in Supabase. */
+  const ensureLiveLink = async (): Promise<PublicShareRecord | null> => {
+    if (!cloudEnabled || !user) return null;
+    const rec = await upsertMyShare(user.id, snapshot, existing?.slug);
+    setExisting(rec);
+    return rec;
+  };
 
   const toggle = (k: keyof Omit<SharePrivacy, 'displayName'>) =>
     setPrivacy((p) => {
@@ -141,113 +181,163 @@ export function ShareProgressSheet({
       return next;
     });
 
-  const handlePublish = async () => {
-    if (!user) return;
-    setSaving(true);
-    setErr(null);
-    setStatusMsg(null);
+  const copyBlobToClipboard = async (blob: Blob): Promise<boolean> => {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
     try {
-      const rec = await upsertMyShare(user.id, snapshot, existing?.slug);
-      setExisting(rec);
-      setStatusMsg(existing ? 'Live link updated with your latest stats!' : 'Your public progress link is live!');
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save share link.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleCopy = async () => {
-    if (!liveUrl) return;
-    try {
-      await navigator.clipboard.writeText(liveUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return true;
     } catch {
-      setErr('Copy failed — tap the link text to copy manually.');
+      return false;
     }
   };
 
-  const handleShareLink = async () => {
-    if (!liveUrl) return;
-    const text = `Check out my ${snapshot.timeframeLabel.toLowerCase()} training & nutrition progress on Korsen 💪`;
-    if (navigator.share) {
+  const triggerDownload = (dataUrl: string) => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = 'korsen-progress.png';
+    a.click();
+  };
+
+  /** Primary Share action: auto-syncs live link, renders crisp card, opens native Share Sheet (mobile) or copies image (desktop). */
+  const handlePrimaryShare = async () => {
+    if (!hasAnySection) return;
+    setBusyAction('share');
+    setErr(null);
+    setToast(null);
+    try {
+      let rec = existing;
       try {
-        await navigator.share({ title: `${snapshot.displayName}'s Korsen Progress`, text, url: liveUrl });
-        return;
+        rec = await ensureLiveLink();
       } catch {
-        // user cancelled share sheet
+        // Still allow sharing the image even if offline or SQL migration not run yet
       }
+      const url = rec?.slug ? shareUrl(rec.slug) : undefined;
+      const urlText = url ? url.replace(/^https?:\/\//, '') : linkShort;
+      const asset = await renderStoryCard(snapshot, urlText);
+      setCardAsset(asset);
+
+      const file = new File([asset.blob], 'korsen-progress.png', { type: 'image/png' });
+      const caption = url
+        ? `My ${snapshot.timeframeLabel.toLowerCase()} progress on Korsen 💪 ${url}`
+        : `My ${snapshot.timeframeLabel.toLowerCase()} progress on Korsen 💪`;
+
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${snapshot.displayName}'s Korsen Progress`,
+            text: caption,
+          });
+          return;
+        } catch (shareErr) {
+          if (shareErr instanceof Error && shareErr.name === 'AbortError') return;
+        }
+      }
+
+      // Desktop fallback: try direct clipboard image copy (Cmd+V into Reddit / WhatsApp Web / X!)
+      const copiedImg = await copyBlobToClipboard(asset.blob);
+      if (copiedImg) {
+        flashDone('copyImg', 'Image copied! Paste directly into WhatsApp Web, Reddit, or X.');
+      } else {
+        triggerDownload(asset.dataUrl);
+        flashDone('save', 'Story card saved — ready to post!');
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not share right now.');
+    } finally {
+      setBusyAction(null);
     }
-    await handleCopy();
+  };
+
+  /** 1-tap Copy Link: silently publishes/updates the live /p/<slug> page & copies URL. */
+  const handleCopyLink = async () => {
+    if (!hasAnySection) return;
+    setBusyAction('link');
+    setErr(null);
+    setToast(null);
+    try {
+      const rec = await ensureLiveLink();
+      if (!rec) throw new Error('Sign in with cloud sync to create a shareable link.');
+      const url = shareUrl(rec.slug);
+      await navigator.clipboard.writeText(url);
+      flashDone('link', 'Progress link copied! Anyone can open it without signing in.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not copy progress link.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  /** 1-tap Copy Image: copies PNG straight to clipboard (no file download!). */
+  const handleCopyImage = async () => {
+    if (!hasAnySection) return;
+    setBusyAction('copyImg');
+    setErr(null);
+    setToast(null);
+    try {
+      const asset = cardAsset ?? (await renderStoryCard(snapshot, linkShort));
+      setCardAsset(asset);
+      const ok = await copyBlobToClipboard(asset.blob);
+      if (ok) {
+        flashDone('copyImg', 'Image copied — paste directly into WhatsApp, Reddit, or X!');
+      } else {
+        triggerDownload(asset.dataUrl);
+        flashDone('save', 'Clipboard image not supported here — saved PNG instead.');
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not copy image.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  /** Save PNG to Camera Roll / Downloads (useful for iOS IG Stories). */
+  const handleSavePng = async () => {
+    if (!hasAnySection) return;
+    setBusyAction('save');
+    setErr(null);
+    setToast(null);
+    try {
+      const asset = cardAsset ?? (await renderStoryCard(snapshot, linkShort));
+      setCardAsset(asset);
+      triggerDownload(asset.dataUrl);
+      flashDone('save', 'Saved korsen-progress.png!');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not save image.');
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleToggleActive = async () => {
     if (!user || !existing) return;
-    setSaving(true);
+    setBusyAction('manage');
     setErr(null);
     try {
       const next = !existing.active;
       await setShareActive(user.id, next);
       setExisting({ ...existing, active: next });
-      setStatusMsg(next ? 'Link is active again.' : 'Link paused — visitors can no longer view it.');
+      setToast(next ? 'Public link resumed.' : 'Public link paused — visitors can no longer view it.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not update link status.');
     } finally {
-      setSaving(false);
+      setBusyAction(null);
     }
   };
 
   const handleDelete = async () => {
     if (!user || !existing) return;
-    if (!window.confirm('Delete your public progress link? Anyone with the old URL will no longer see your stats.')) return;
-    setSaving(true);
+    if (!window.confirm('Remove your public progress link? Anyone with the old URL will no longer see your stats.')) return;
+    setBusyAction('manage');
     setErr(null);
     try {
       await deleteMyShare(user.id);
       setExisting(null);
-      setStatusMsg('Public link deleted.');
+      setToast('Public link removed.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not delete link.');
     } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleStoryCard = async (mode: 'share' | 'download') => {
-    setCardBusy(true);
-    setErr(null);
-    try {
-      const { blob, dataUrl } = await renderStoryCard(snapshot, linkShort);
-      setCardPreviewUrl(dataUrl);
-      const file = new File([blob], 'korsen-progress.png', { type: 'image/png' });
-
-      if (mode === 'share' && navigator.share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: `${snapshot.displayName}'s Korsen Progress`,
-            text: liveUrl
-              ? `My ${snapshot.timeframeLabel.toLowerCase()} progress logged on Korsen 💪 ${liveUrl}`
-              : `My ${snapshot.timeframeLabel.toLowerCase()} progress logged on Korsen 💪`,
-          });
-          return;
-        } catch {
-          // user dismissed native share; keep preview visible
-          return;
-        }
-      }
-
-      // Fallback / Download PNG
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = 'korsen-progress.png';
-      a.click();
-      setStatusMsg('Story card saved! Ready for Instagram Stories or WhatsApp Status.');
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not create Story card.');
-    } finally {
-      setCardBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -257,295 +347,248 @@ export function ShareProgressSheet({
     if (snapshot.body.weightDeltaKg != null) {
       const v = toDisplay(Math.abs(snapshot.body.weightDeltaKg), snapshot.unit) ?? 0;
       const sign = snapshot.body.weightDeltaKg > 0.05 ? '+' : snapshot.body.weightDeltaKg < -0.05 ? '−' : '';
-      parts.push(`${sign}${round(v, 1)} ${snapshot.unit} change`);
+      parts.push(`${sign}${round(v, 1)} ${snapshot.unit}`);
     }
     if (snapshot.body.muscleGainKg != null) {
-      parts.push(`${fmtMuscle(snapshot.body.muscleGainKg, snapshot.unit, true)} est. muscle`);
+      parts.push(`${fmtMuscle(snapshot.body.muscleGainKg, snapshot.unit, true)} muscle`);
     }
-    return parts.join(' · ') || 'Change only — exact weight hidden';
+    return parts.join(' · ') || 'Exact weight stays private';
   }, [snapshot.body, snapshot.unit]);
 
   return (
-    <Sheet open={open} onClose={onClose} title="Share my progress" tall>
+    <Sheet open={open} onClose={onClose} title="Share progress" tall>
       <div className="space-y-4">
-        <p className="text-xs leading-relaxed text-muted">
-          Show your real consistency on Instagram, WhatsApp, or LinkedIn. Visitors see your proof card and can join <b className="text-white">Korsen</b> free in 45 sec.
-        </p>
-
-        {/* Timeframe selector */}
-        <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Timeframe</div>
-          <div className="flex gap-2">
-            {TIMEFRAMES.map((t) => (
-              <Chip key={t.id} active={timeframe === t.id} onClick={() => setTimeframe(t.id)}>
-                {t.label}
-              </Chip>
-            ))}
-          </div>
+        {/* 1. Timeframe pills */}
+        <div className="flex items-center justify-center gap-2">
+          {TIMEFRAMES.map((t) => (
+            <Chip key={t.id} active={timeframe === t.id} onClick={() => setTimeframe(t.id)}>
+              {t.label}
+            </Chip>
+          ))}
         </div>
 
-        {/* Live summary preview card */}
-        <div className="rounded-2xl border border-accent/30 bg-gradient-to-br from-accent/10 via-card2/80 to-card p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-accent">
-                {snapshot.timeframeLabel} · {snapshot.dateRange}
+        {/* 2. Card-First Live 9:16 Story Preview */}
+        <div className="flex flex-col items-center">
+          <div className="relative flex h-[330px] w-[186px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+            {!hasAnySection ? (
+              <div className="px-4 text-center text-xs text-muted">
+                Turn on at least one section under Customize below.
               </div>
-              <div className="truncate text-base font-extrabold">{snapshot.displayName}&apos;s Log</div>
-            </div>
-            <span className="shrink-0 rounded-full border border-accent/30 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent">
-              Preview
-            </span>
-          </div>
-
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {snapshot.workouts && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold">
-                🏋️ {snapshot.workouts.count} workouts
-              </span>
-            )}
-            {snapshot.workouts && (snapshot.workouts.streakWeeks > 0 || snapshot.workouts.bestStreakWeeks > 0) && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold">
-                🔥 {snapshot.workouts.streakWeeks || snapshot.workouts.bestStreakWeeks}w streak
-              </span>
-            )}
-            {snapshot.nutrition && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold">
-                🍽️ {snapshot.nutrition.totalTrackedDays}d food
-                {snapshot.nutrition.avgProteinG != null ? ` · ${snapshot.nutrition.avgProteinG}g protein` : ''}
-                {snapshot.nutrition.avgKcal != null ? ` · ${snapshot.nutrition.avgKcal} kcal` : ''}
-              </span>
-            )}
-            {snapshot.strength && snapshot.strength.totalVolumeKg > 0 && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold">
-                ⚡ {fmtVolume(snapshot.strength.totalVolumeKg, snapshot.unit)}
-                {snapshot.strength.totalPRs > 0 ? ` · ${snapshot.strength.totalPRs} PRs` : ''}
-              </span>
-            )}
-            {snapshot.body?.weightDeltaKg != null && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold text-accent">
-                📉 {snapshot.body.weightDeltaKg > 0 ? '+' : ''}{round(toDisplay(snapshot.body.weightDeltaKg, snapshot.unit) ?? 0, 1)} {snapshot.unit}
-              </span>
-            )}
-            {snapshot.body?.muscleGainKg != null && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold text-accent">
-                💪 {fmtMuscle(snapshot.body.muscleGainKg, snapshot.unit, true)} muscle
-              </span>
-            )}
-            {snapshot.badges && snapshot.badges.length > 0 && (
-              <span className="rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold">
-                🏅 {snapshot.badges.length} badges
-              </span>
-            )}
-            {!hasAnySection && (
-              <span className="text-xs text-amber-300">Turn on at least one section below to share.</span>
-            )}
-          </div>
-        </div>
-
-        {/* Display name */}
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Name shown on your card (optional)
-          </label>
-          <input
-            type="text"
-            maxLength={32}
-            value={privacy.displayName}
-            onChange={(e) => setPrivacy((p) => ({ ...p, displayName: e.target.value }))}
-            placeholder="Leave blank to show “Korsen Athlete”"
-            className="w-full rounded-xl border border-line bg-card2 px-3 py-2.5 text-sm text-white placeholder:text-muted/70 focus:border-accent focus:outline-none"
-          />
-        </div>
-
-        {/* Privacy toggles */}
-        <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">What to include</span>
-            <span className="inline-flex items-center gap-1 text-[10px] text-accent">
-              <ShieldCheck size={12} /> Unchecked data is never shared
-            </span>
-          </div>
-          <div className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-card2/40">
-            <ToggleRow
-              checked={privacy.showWorkouts}
-              onChange={() => toggle('showWorkouts')}
-              title="Workouts & consistency rings"
-              sub="Sessions logged, time trained, streak & weekly rings"
-            />
-            <ToggleRow
-              checked={privacy.showStrength}
-              onChange={() => toggle('showStrength')}
-              title="Strength, volume & top PRs"
-              sub="Total weight lifted, fun comparison & top 3 personal records"
-            />
-            <ToggleRow
-              checked={privacy.showNutrition}
-              onChange={() => toggle('showNutrition')}
-              title="Food log & protein consistency"
-              sub="Days tracked, weekly food rings & avg daily protein"
-            />
-            {privacy.showNutrition && (
-              <ToggleRow
-                checked={privacy.showCalories}
-                onChange={() => toggle('showCalories')}
-                title="Show average daily calories"
-                sub="Optional — keep off if you prefer to hide exact kcal intake"
-                indent
+            ) : cardAsset ? (
+              <img
+                src={cardAsset.dataUrl}
+                alt="Your Korsen progress card"
+                className={cx('h-full w-full object-cover transition-opacity', rendering && 'opacity-70')}
               />
+            ) : (
+              <Loader2 size={22} className="animate-spin text-accent" />
             )}
-            <ToggleRow
-              checked={privacy.showBodyDelta}
-              onChange={() => toggle('showBodyDelta')}
-              title="Body recomp (weight & muscle)"
-              sub={`${bodyWeightSub} · Exact weight & photos stay private`}
-            />
-            <ToggleRow
-              checked={privacy.showBadges}
-              onChange={() => toggle('showBadges')}
-              title="Earned badges"
-              sub="Showcase your unlocked Korsen milestones"
-            />
           </div>
         </div>
 
+        {/* Feedback / Error banners */}
         {err && (
-          <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-center text-xs text-red-300">
             {err}
           </div>
         )}
-        {statusMsg && (
-          <div className="rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">
-            {statusMsg}
+        {toast && (
+          <div className="rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-center text-xs font-medium text-accent">
+            {toast}
           </div>
         )}
 
-        {/* Section 1: Public Progress Link */}
-        {cloudEnabled && user && (
-          <div className="rounded-2xl border border-line bg-card2/50 p-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Link2 size={16} className="text-accent" />
-                Live Progress Link
-              </div>
-              {existing && (
-                <div className="flex items-center gap-2 text-[11px]">
-                  <span className={cx('rounded-full px-2 py-0.5 font-semibold', existing.active ? 'bg-accent/15 text-accent' : 'bg-card2 text-muted')}>
-                    {existing.active ? 'Live' : 'Paused'}
-                  </span>
-                  {existing.views > 0 && (
-                    <span className="text-muted">👀 {existing.views}</span>
-                  )}
-                </div>
-              )}
-            </div>
+        {/* 3. Consumer-Grade Action Buttons (Zero "Create link" jargon!) */}
+        <div className="space-y-2">
+          <Button
+            size="lg"
+            className="w-full shadow-[0_0_26px_rgba(198,244,50,0.28)]"
+            onClick={handlePrimaryShare}
+            disabled={busyAction !== null || !hasAnySection}
+          >
+            {busyAction === 'share' ? <Loader2 size={18} className="animate-spin" /> : <Share2 size={18} />}
+            Share to WhatsApp, IG &amp; more
+          </Button>
 
-            {loadingShare ? (
-              <div className="mt-3 flex items-center gap-2 text-xs text-muted">
-                <Loader2 size={14} className="animate-spin" /> Loading your share link…
-              </div>
-            ) : existing && liveUrl ? (
-              <div className="mt-3 space-y-2.5">
-                <div className="flex items-center gap-1.5 rounded-xl border border-line bg-bg px-3 py-2">
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-white/90">{liveUrl}</span>
-                  <button
-                    onClick={handleCopy}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-black active:scale-95"
-                  >
-                    {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Button size="sm" onClick={handleShareLink} disabled={!existing.active}>
-                    <Share2 size={14} /> Share link
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={handlePublish} disabled={saving || !hasAnySection}>
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                    Update stats
-                  </Button>
-                </div>
-
-                <div className="flex items-center justify-between pt-1 text-xs">
-                  <a
-                    href={`/p/${existing.slug}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-                  >
-                    Preview live page <ExternalLink size={12} />
-                  </a>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={handleToggleActive}
-                      disabled={saving}
-                      className="inline-flex items-center gap-1 text-muted hover:text-white"
-                    >
-                      {existing.active ? <><EyeOff size={12} /> Pause</> : <><Eye size={12} /> Resume</>}
-                    </button>
-                    <button
-                      onClick={handleDelete}
-                      disabled={saving}
-                      className="inline-flex items-center gap-1 text-red-400 hover:text-red-300"
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-2.5 space-y-2">
-                <p className="text-xs text-muted">
-                  Generates a clean page anyone can open without signing in — with a built-in invite to join Korsen.
-                </p>
-                <Button className="w-full" onClick={handlePublish} disabled={saving || !hasAnySection}>
-                  {saving ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                  Create live progress link
-                </Button>
-              </div>
+          <div className="grid grid-cols-3 gap-2">
+            {cloudEnabled && user && (
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                disabled={busyAction !== null || !hasAnySection}
+                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-card2/70 px-2 py-2.5 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-40"
+              >
+                {busyAction === 'link' ? (
+                  <Loader2 size={16} className="animate-spin text-accent" />
+                ) : doneBadge === 'link' ? (
+                  <Check size={16} className="text-accent" />
+                ) : (
+                  <Link2 size={16} className="text-accent" />
+                )}
+                {doneBadge === 'link' ? 'Copied!' : 'Copy link'}
+              </button>
             )}
+            <button
+              type="button"
+              onClick={handleCopyImage}
+              disabled={busyAction !== null || !hasAnySection}
+              className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-card2/70 px-2 py-2.5 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-40"
+            >
+              {busyAction === 'copyImg' ? (
+                <Loader2 size={16} className="animate-spin text-accent" />
+              ) : doneBadge === 'copyImg' ? (
+                <Check size={16} className="text-accent" />
+              ) : (
+                <Copy size={16} className="text-accent" />
+              )}
+              {doneBadge === 'copyImg' ? 'Copied!' : 'Copy image'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSavePng}
+              disabled={busyAction !== null || !hasAnySection}
+              className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-card2/70 px-2 py-2.5 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-40"
+            >
+              {busyAction === 'save' ? (
+                <Loader2 size={16} className="animate-spin text-accent" />
+              ) : doneBadge === 'save' ? (
+                <Check size={16} className="text-accent" />
+              ) : (
+                <Download size={16} className="text-accent" />
+              )}
+              {doneBadge === 'save' ? 'Saved!' : 'Save PNG'}
+            </button>
           </div>
-        )}
+        </div>
 
-        {/* Section 2: 9:16 Story Card PNG */}
-        <div className="rounded-2xl border border-line bg-card2/50 p-3.5">
-          <div className="flex items-center gap-2 text-sm font-bold">
-            <ImageIcon size={16} className="text-accent" />
-            Instagram / WhatsApp Story Card (9:16)
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Generates a crisp 1080×1920 image with your selected stats &amp; rings — ready to drop straight into Stories or Status.
-          </p>
+        {/* 4. Collapsible Customize & Privacy drawer */}
+        <div className="overflow-hidden rounded-2xl border border-line bg-card2/40">
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen((o) => !o)}
+            className="flex w-full items-center justify-between px-3.5 py-3 text-left"
+          >
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal size={15} className="text-accent" />
+              <span className="text-sm font-semibold">Customize &amp; privacy</span>
+              <span className="rounded-full bg-card2 px-2 py-0.5 text-[10px] font-medium text-muted">
+                {shownCount}/5 shown
+              </span>
+            </div>
+            {customizeOpen ? <ChevronUp size={16} className="text-muted" /> : <ChevronDown size={16} className="text-muted" />}
+          </button>
 
-          {cardPreviewUrl && (
-            <div className="mt-3 flex justify-center">
-              <img
-                src={cardPreviewUrl}
-                alt="Story card preview"
-                className="max-h-72 rounded-2xl border border-line shadow-lg"
-              />
+          {customizeOpen && (
+            <div className="space-y-3 border-t border-line/70 px-3.5 pb-3.5 pt-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Display name (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={privacy.displayName}
+                  onChange={(e) => setPrivacy((p) => ({ ...p, displayName: e.target.value }))}
+                  placeholder="Leave blank for “Korsen Athlete”"
+                  className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text-white placeholder:text-muted/70 focus:border-accent focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px] text-accent">
+                <ShieldCheck size={13} /> Unchecked data is never uploaded or shown
+              </div>
+
+              <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line/70 bg-bg/50">
+                <ToggleRow
+                  checked={privacy.showWorkouts}
+                  onChange={() => toggle('showWorkouts')}
+                  title="Workouts & weekly rings"
+                  sub="Sessions logged, streak & weekly rings"
+                />
+                <ToggleRow
+                  checked={privacy.showStrength}
+                  onChange={() => toggle('showStrength')}
+                  title="Top lifts & volume"
+                  sub="Total weight lifted & top 3 PRs"
+                />
+                <ToggleRow
+                  checked={privacy.showNutrition}
+                  onChange={() => toggle('showNutrition')}
+                  title="Food log & protein"
+                  sub="Days tracked, rings & avg daily protein"
+                />
+                {privacy.showNutrition && (
+                  <ToggleRow
+                    checked={privacy.showCalories}
+                    onChange={() => toggle('showCalories')}
+                    title="Show average daily calories"
+                    sub="Off by default — hides exact kcal intake"
+                    indent
+                  />
+                )}
+                <ToggleRow
+                  checked={privacy.showBodyDelta}
+                  onChange={() => toggle('showBodyDelta')}
+                  title="Body recomp (weight & muscle)"
+                  sub={`${bodyWeightSub} · Exact weight & photos stay private`}
+                />
+                <ToggleRow
+                  checked={privacy.showBadges}
+                  onChange={() => toggle('showBadges')}
+                  title="Earned badges"
+                  sub="Unlocked Korsen milestones"
+                />
+              </div>
             </div>
           )}
+        </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <Button
-              size="sm"
-              variant={existing ? 'secondary' : 'primary'}
-              onClick={() => handleStoryCard('share')}
-              disabled={cardBusy || !hasAnySection}
-            >
-              {cardBusy ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
-              Share image
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => handleStoryCard('download')}
-              disabled={cardBusy || !hasAnySection}
-            >
-              <Download size={14} /> Save PNG
-            </Button>
+        {/* 5. Quiet live-link management strip (only shown once a link has been created) */}
+        {existing && liveUrl && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/70 bg-bg/60 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span
+                className={cx(
+                  'h-2 w-2 rounded-full',
+                  existing.active ? 'bg-accent shadow-[0_0_8px_rgba(198,244,50,0.7)]' : 'bg-muted',
+                )}
+              />
+              <span className="font-medium text-white/90">{existing.active ? 'Public link active' : 'Link paused'}</span>
+              {existing.views > 0 && <span className="text-muted">· 👀 {existing.views}</span>}
+            </div>
+            <div className="flex items-center gap-3">
+              <a
+                href={`/p/${existing.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+              >
+                Open <ExternalLink size={11} />
+              </a>
+              <button
+                type="button"
+                onClick={handleToggleActive}
+                disabled={busyAction !== null}
+                className="inline-flex items-center gap-1 text-muted hover:text-white"
+              >
+                {existing.active ? <><EyeOff size={12} /> Pause</> : <><Eye size={12} /> Resume</>}
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={busyAction !== null}
+                className="inline-flex items-center gap-1 text-red-400 hover:text-red-300"
+              >
+                <Trash2 size={12} /> Remove
+              </button>
+            </div>
           </div>
+        )}
+
+        {/* Quiet hint about mobile direct share vs image icon usage */}
+        <div className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted">
+          <ImageIcon size={12} />
+          <span>Copy link auto-updates your public page with your current choices.</span>
         </div>
       </div>
     </Sheet>
@@ -570,24 +613,24 @@ function ToggleRow({
       type="button"
       onClick={onChange}
       className={cx(
-        'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition active:bg-card2',
-        indent && 'bg-black/20 pl-7',
+        'flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition active:bg-card2',
+        indent && 'bg-black/25 pl-6',
       )}
     >
       <div className="min-w-0">
-        <div className="text-sm font-semibold text-white">{title}</div>
-        <div className="text-[11px] leading-snug text-muted">{sub}</div>
+        <div className="text-xs font-semibold text-white">{title}</div>
+        <div className="text-[10px] leading-snug text-muted">{sub}</div>
       </div>
       <div
         className={cx(
-          'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+          'relative h-5 w-9 shrink-0 rounded-full transition-colors',
           checked ? 'bg-accent' : 'bg-line',
         )}
       >
         <span
           className={cx(
-            'absolute top-0.5 h-5 w-5 rounded-full bg-black transition-transform',
-            checked ? 'translate-x-5' : 'translate-x-0.5 bg-white/80',
+            'absolute top-0.5 h-4 w-4 rounded-full transition-transform',
+            checked ? 'translate-x-4 bg-black' : 'translate-x-0.5 bg-white/80',
           )}
         />
       </div>
