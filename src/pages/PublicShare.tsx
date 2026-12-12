@@ -3,6 +3,7 @@ import {
   Award,
   Camera,
   CheckCircle2,
+  Download,
   Dumbbell,
   Flame,
   Lock,
@@ -15,7 +16,9 @@ import {
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { getDemoShareRecord } from '../lib/demoShare';
 import { fetchPublicShare, type PublicShareRecord, type PublicShareSnapshot } from '../lib/share';
+import { renderStoryCard } from '../lib/shareCard';
 import { fmtDuration, fmtMuscle, fmtVolume, round, toDisplay } from '../lib/stats';
 import { Button, cx } from '../components/ui';
 
@@ -119,12 +122,19 @@ export default function PublicShare() {
   const { slug } = useParams<{ slug: string }>();
   const nav = useNavigate();
   const { session } = useAuth();
-  const [record, setRecord] = useState<PublicShareRecord | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const isDemo = slug?.toLowerCase() === 'demo';
+  const [record, setRecord] = useState<PublicShareRecord | null>(() => (isDemo ? getDemoShareRecord() : null));
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>(() => (isDemo ? 'ready' : 'loading'));
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!slug) {
       setState('missing');
+      return;
+    }
+    if (slug.toLowerCase() === 'demo') {
+      setRecord(getDemoShareRecord());
+      setState('ready');
       return;
     }
     let alive = true;
@@ -145,6 +155,21 @@ export default function PublicShare() {
       alive = false;
     };
   }, [slug]);
+
+  const downloadDemoCard = async () => {
+    if (!record) return;
+    setExporting(true);
+    try {
+      const linkDisplay = `${window.location.host}/p/${record.slug}`;
+      const { dataUrl } = await renderStoryCard(record.snapshot, linkDisplay);
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `korsen-${record.slug}-story.png`;
+      a.click();
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     if (record?.snapshot) {
@@ -273,7 +298,7 @@ export default function PublicShare() {
         <section className="relative overflow-hidden rounded-3xl border border-accent/30 bg-gradient-to-b from-card via-card to-bg p-5 shadow-[0_0_40px_rgba(198,244,50,0.08)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/35 bg-accent/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-accent">
-              <CheckCircle2 size={12} /> Verified Korsen Log
+              <CheckCircle2 size={12} /> {isDemo ? 'Live Demo · Sample 90-Day Log' : 'Verified Korsen Log'}
             </span>
             <span className="text-[11px] font-medium text-muted">{snap.dateRange}</span>
           </div>
@@ -282,8 +307,21 @@ export default function PublicShare() {
             {snap.displayName}&apos;s <span className="text-accent">Progress</span>
           </h1>
           <p className="mt-1 text-xs text-muted">
-            {snap.timeframeLabel} of real logged consistency — no guesswork.
+            {isDemo
+              ? 'Interactive sample showing what 90 days of consistent lifting & food tracking looks like on Korsen.'
+              : `${snap.timeframeLabel} of real logged consistency — no guesswork.`}
           </p>
+          {isDemo && (
+            <button
+              type="button"
+              onClick={downloadDemoCard}
+              disabled={exporting}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-card2 px-3 py-1.5 text-[11px] font-semibold text-white/90 hover:border-accent/40 active:scale-95"
+            >
+              <Download size={12} className="text-accent" />
+              {exporting ? 'Generating 9:16 PNG…' : 'Save 9:16 Story Card PNG'}
+            </button>
+          )}
 
           {heroTiles.length > 0 && (
             <div className={cx('mt-4 grid gap-2.5', heroTiles.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
