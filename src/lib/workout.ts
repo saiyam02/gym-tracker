@@ -2,6 +2,7 @@ import { LIBRARY_MAP } from '../data/exercises';
 import type { ActiveWorkout, Exercise, RoutineRow, WorkoutRow, WorkoutSet } from '../types';
 import { db, getActive, saveRow, setActive, SYNC_TABLES, uid } from './db';
 import { daysSince, detectPRs, lastSession, roundTo, type PR } from './stats';
+import { track } from './telemetry';
 
 /** Days off after which we suggest easing back in. */
 export const WELCOME_BACK_DAYS = 10;
@@ -82,6 +83,7 @@ export async function startWorkout(opts: {
     })),
   };
   await setActive(w);
+  track('workout_started', { fromRoutine: Boolean(opts.routine), fromRepeat: Boolean(opts.repeat) });
   return w;
 }
 
@@ -122,12 +124,15 @@ export async function finishWorkout(
     notes: null,
   });
   await setActive(null);
+  const totalSets = exercises.reduce((sum, e) => sum + e.sets.length, 0);
+  track('workout_finished', { exercises: exercises.length, sets: totalSets, prs: prs.length });
   return { workout, prs };
 }
 
 export const discardWorkout = () => setActive(null);
 
 export async function saveAsRoutine(name: string, exercises: { exerciseId: string; sets: unknown[] }[]) {
+  track('routine_saved', { exercises: exercises.length });
   return saveRow<RoutineRow>('routines', {
     id: uid(),
     name,

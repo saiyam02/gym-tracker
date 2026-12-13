@@ -8,6 +8,7 @@
  * - Remembers dismissal for 7 days so the Home card is helpful, never nagging.
  */
 import { useSyncExternalStore } from 'react';
+import { track } from './telemetry';
 
 export type PlatformOS = 'ios' | 'android' | 'desktop';
 export type InAppBrowser =
@@ -286,6 +287,7 @@ export function initInstallListener() {
     installedOverride = false;
     setMarkedInstalled(false);
     deferredPrompt = e as BeforeInstallPromptEvent;
+    track('install_prompt_available');
     emit();
   });
 
@@ -293,6 +295,7 @@ export function initInstallListener() {
     deferredPrompt = null;
     installedOverride = true;
     setMarkedInstalled(true);
+    track('app_installed');
     emit();
   });
 }
@@ -310,6 +313,9 @@ export async function triggerNativeInstall(): Promise<'accepted' | 'dismissed' |
     if (outcome === 'accepted') {
       installedOverride = true;
       setMarkedInstalled(true);
+      track('install_accepted');
+    } else {
+      track('install_dismissed');
     }
     emit();
     return outcome;

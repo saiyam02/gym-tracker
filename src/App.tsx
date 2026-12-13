@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { DEFAULT_SETTINGS, updateSettings, useSettingsRow } from './lib/hooks';
 import { cloudEnabled } from './lib/supabase';
 import { getSyncState, subscribeSync } from './lib/sync';
+import { flushTelemetry, trackError, trackScreen } from './lib/telemetry';
 import type { SettingsRow } from './types';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -30,6 +31,7 @@ function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
+    trackScreen(pathname);
   }, [pathname]);
   return null;
 }
@@ -142,7 +144,9 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   static getDerivedStateFromError() {
     return { hasError: true };
   }
-  componentDidCatch() {
+  componentDidCatch(error: Error, info: { componentStack?: string | null }) {
+    trackError('react', error, info.componentStack ? { componentStack: info.componentStack } : {});
+    void flushTelemetry(true);
     // Auto-reload once if a fresh deploy invalidated a lazy-loaded JS chunk
     const key = 'korsen:chunk_reload_at';
     const last = Number(sessionStorage.getItem(key) || '0');

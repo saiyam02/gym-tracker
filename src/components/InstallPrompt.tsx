@@ -9,6 +9,7 @@ import {
   useInstallPrompt,
   type InAppBrowser,
 } from '../lib/install';
+import { track } from '../lib/telemetry';
 import { Button, Sheet, cx } from './ui';
 
 /**
@@ -112,14 +113,19 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
   }
 
   const handleInstall = async () => {
+    track('install_clicked', { placement, native: canNativeInstall });
     if (canNativeInstall) {
       setInstalling(true);
       const outcome = await triggerNativeInstall();
       setInstalling(false);
       if (outcome === 'dismissed' && placement === 'home') dismissInstallCard();
-      else if (outcome === 'unavailable') setGuideOpen(true);
+      else if (outcome === 'unavailable') {
+        track('install_guide_opened', { placement, inAppBrowser: platform.inAppBrowser });
+        setGuideOpen(true);
+      }
       return;
     }
+    track('install_guide_opened', { placement, inAppBrowser: platform.inAppBrowser });
     setGuideOpen(true);
   };
 
@@ -189,11 +195,16 @@ export function InstallHeaderPill({ fallback }: { fallback?: React.ReactNode }) 
   }
 
   const handleTap = async () => {
+    track('install_clicked', { placement: 'header', native: canNativeInstall });
     if (canNativeInstall) {
       const outcome = await triggerNativeInstall();
-      if (outcome === 'unavailable') setGuideOpen(true);
+      if (outcome === 'unavailable') {
+        track('install_guide_opened', { placement: 'header', inAppBrowser: platform.inAppBrowser });
+        setGuideOpen(true);
+      }
       return;
     }
+    track('install_guide_opened', { placement: 'header', inAppBrowser: platform.inAppBrowser });
     setGuideOpen(true);
   };
 
@@ -230,11 +241,17 @@ export function InstallLoginButton({ variant = 'card' }: { variant?: 'card' | 'c
   if (platform.os === 'desktop' && !canNativeInstall) return null;
 
   const handleTap = async () => {
+    const placement = variant === 'compact' ? 'share' : 'login';
+    track('install_clicked', { placement, native: canNativeInstall });
     if (canNativeInstall) {
       const outcome = await triggerNativeInstall();
-      if (outcome === 'unavailable') setGuideOpen(true);
+      if (outcome === 'unavailable') {
+        track('install_guide_opened', { placement, inAppBrowser: platform.inAppBrowser });
+        setGuideOpen(true);
+      }
       return;
     }
+    track('install_guide_opened', { placement, inAppBrowser: platform.inAppBrowser });
     setGuideOpen(true);
   };
 

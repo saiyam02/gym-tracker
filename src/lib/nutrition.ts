@@ -13,6 +13,7 @@ import { ACTIVITY_FACTOR, ageOf, bmr, KCAL_PER_KG_FAT, weightTrend } from './bod
 import { stepsActivityFactor } from './checkins';
 import { db, saveRow, uid } from './db';
 import { customRowToFoodItem } from './foodApi';
+import { track } from './telemetry';
 import { dayKey, round } from './stats';
 
 export const MEAL_SLOTS: { key: MealSlot; label: string; sub: string }[] = [
@@ -107,6 +108,8 @@ export async function addFoodEntries(dateKey: string, newEntries: Omit<FoodLogEn
   const water_ml = cur && !cur.deleted ? cur.water_ml : 0;
   const now = new Date().toISOString();
   const stamped: FoodLogEntry[] = newEntries.map((e) => ({ ...e, id: uid(), logged_at: now }));
+  const source = newEntries[0]?.source ?? 'search';
+  track('food_logged', { source, count: stamped.length });
   return saveRow<FoodDayRow>('food_days', { id: dateKey, entries: [...existing, ...stamped], water_ml });
 }
 

@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { cloudEnabled, supabase } from './supabase';
 import { clearLocal, ensureLocalOwner, startSyncLoop, syncNow } from './sync';
+import { setTelemetryUser, track } from './telemetry';
 
 interface AuthCtx {
   session: Session | null;
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           startSyncLoop();
         }
         setSession(data.session);
+        setTelemetryUser(data.session?.user.id ?? null, data.session?.access_token ?? null);
       })
       .catch(() => {
         /* ignore and allow app to render */
@@ -61,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
+      setTelemetryUser(s?.user.id ?? null, s?.access_token ?? null);
       if (s && event === 'SIGNED_IN') {
         try {
           await ensureLocalOwner(s.user.id);
@@ -84,12 +87,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async () => {
     if (!supabase) return;
+    track('auth_signin', { method: 'google' });
     await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
   };
 
   const signInWithEmail = async (email: string, password: string) => {
     if (!supabase) return { error: 'Cloud sign-in is not configured.' };
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (!error) track('auth_signin', { method: 'email' });
     return { error: error ? error.message : null };
   };
 

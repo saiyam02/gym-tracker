@@ -32,6 +32,7 @@ import {
 import { renderStoryCard } from '../lib/shareCard';
 import { fmtMuscle, round, toDisplay } from '../lib/stats';
 import { cloudEnabled } from '../lib/supabase';
+import { track } from '../lib/telemetry';
 import { Button, Chip, Sheet, cx } from './ui';
 
 const TIMEFRAMES: { id: ShareTimeframe; label: string }[] = [
@@ -85,6 +86,7 @@ export function ShareProgressSheet({
 
   // Load existing public share silently when sheet opens
   useEffect(() => {
+    if (open) track('share_opened');
     if (!open || !user || !cloudEnabled) return;
     let alive = true;
     setErr(null);
@@ -228,6 +230,7 @@ export function ShareProgressSheet({
             title: `${snapshot.displayName}'s Korsen Progress`,
             text: caption,
           });
+          track('share_action', { action: 'native', timeframe });
           return;
         } catch (shareErr) {
           if (shareErr instanceof Error && shareErr.name === 'AbortError') return;
@@ -237,8 +240,10 @@ export function ShareProgressSheet({
       // Desktop fallback: try direct clipboard image copy (Cmd+V into Reddit / WhatsApp Web / X!)
       const copiedImg = await copyBlobToClipboard(asset.blob);
       if (copiedImg) {
+        track('share_action', { action: 'copy_image', timeframe });
         flashDone('copyImg', 'Image copied! Paste directly into WhatsApp Web, Reddit, or X.');
       } else {
+        track('share_action', { action: 'download', timeframe });
         triggerDownload(asset.dataUrl);
         flashDone('save', 'Story card saved — ready to post!');
       }
@@ -260,6 +265,7 @@ export function ShareProgressSheet({
       if (!rec) throw new Error('Sign in with cloud sync to create a shareable link.');
       const url = shareUrl(rec.slug);
       await navigator.clipboard.writeText(url);
+      track('share_action', { action: 'copy_link', timeframe });
       flashDone('link', 'Progress link copied! Anyone can open it without signing in.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not copy progress link.');

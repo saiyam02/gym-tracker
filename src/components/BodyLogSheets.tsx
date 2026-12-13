@@ -7,6 +7,7 @@ import { saveRow, uid } from '../lib/db';
 import { compressImage, estimateBodyFatFromPhoto, savePhoto, type BodyFatAIResult } from '../lib/photos';
 import { toDisplay, toKg } from '../lib/stats';
 import { cloudEnabled } from '../lib/supabase';
+import { track } from '../lib/telemetry';
 import type { BodyLogRow, SettingsRow } from '../types';
 
 const nowLocal = () => {
@@ -52,6 +53,7 @@ export function BodyLogSheet({ open, onClose, settings, mode, lastWeight }: {
       waist_cm: toCm(waist), neck_cm: toCm(neck), hip_cm: toCm(hip),
       body_fat: bf, body_fat_source: bf ? 'tape' : null, photo_path,
     });
+    track('body_logged', { kind: bf ? 'tape' : photo ? 'photo' : 'weight' });
     setSaving(false);
     setWeight(''); setWaist(''); setNeck(''); setHip(''); setPhoto(null); setDate(nowLocal());
     onClose();
@@ -137,6 +139,7 @@ export function AIPhotoSheet({ open, onClose, settings, lastWeight }: { open: bo
     if (!result || !photo) return;
     const photo_path = await savePhoto(photo);
     await saveRow<BodyLogRow>('body_logs', { ...emptyLog(), weight_kg: lastWeight, body_fat: result.estimate, body_fat_source: 'photo', photo_path, notes: result.notes });
+    track('body_logged', { kind: 'photo_ai' });
     close();
   };
 
