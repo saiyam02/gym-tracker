@@ -1,9 +1,10 @@
 import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  buildAndroidChromeIntentUrl,
+  buildInstallUrl,
   detectPlatform,
   dismissInstallCard,
+  hasInstallIntentParam,
   isInstallDismissed,
   isMarkedInstalled,
   setMarkedInstalled,
@@ -20,7 +21,14 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
       false,
       5,
     );
-    expect(iphoneSafari).toEqual({ os: 'ios', installed: false, isStandalone: false, inAppBrowser: null, isIosNonSafari: false });
+    expect(iphoneSafari).toEqual({
+      os: 'ios',
+      installed: false,
+      isStandalone: false,
+      inAppBrowser: null,
+      blocksGoogleOAuth: false,
+      isIosNonSafari: false,
+    });
 
     const ipadDesktopUa = detectPlatform(
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
@@ -45,7 +53,14 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
       false,
       5,
     );
-    expect(androidChrome).toEqual({ os: 'android', installed: false, isStandalone: false, inAppBrowser: null, isIosNonSafari: false });
+    expect(androidChrome).toEqual({
+      os: 'android',
+      installed: false,
+      isStandalone: false,
+      inAppBrowser: null,
+      blocksGoogleOAuth: false,
+      isIosNonSafari: false,
+    });
 
     const installedPwa = detectPlatform(
       'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -56,30 +71,42 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
     expect(installedPwa.isStandalone).toBe(true);
   });
 
-  it('detects Gmail, Reddit, Instagram, WhatsApp, TikTok, Facebook & LinkedIn in-app browsers (UA + Android Custom Tab referrer)', () => {
+  it('distinguishes Gmail/WhatsApp Custom Tabs (Google OAuth OK) from strict WebViews (Google OAuth blocked)', () => {
     const chromeUa =
       'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-    expect(detectPlatform(chromeUa, false, 5, 'android-app://com.google.android.gm/').inAppBrowser).toBe('Gmail');
-    expect(detectPlatform(chromeUa, false, 5, 'android-app://com.whatsapp/').inAppBrowser).toBe('WhatsApp');
-    expect(detectPlatform(chromeUa, false, 5, 'android-app://com.reddit.frontpage/').inAppBrowser).toBe('Reddit');
-    expect(detectPlatform(chromeUa, false, 5, 'android-app://org.telegram.messenger/').inAppBrowser).toBe('Telegram');
+
+    const gmail = detectPlatform(chromeUa, false, 5, 'android-app://com.google.android.gm/');
+    expect(gmail.inAppBrowser).toBe('Gmail');
+    expect(gmail.blocksGoogleOAuth).toBe(false);
+
+    const whatsapp = detectPlatform(chromeUa, false, 5, 'android-app://com.whatsapp/');
+    expect(whatsapp.inAppBrowser).toBe('WhatsApp');
+    expect(whatsapp.blocksGoogleOAuth).toBe(false);
+
     expect(detectPlatform(chromeUa, false, 5, 'android-app://com.android.chrome/').inAppBrowser).toBeNull();
 
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) GSA/340.0', false, 5).inAppBrowser).toBe('Gmail');
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Reddit/Version 2026.4', false, 5).inAppBrowser).toBe('Reddit');
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Instagram 350.0.0', false, 5).inAppBrowser).toBe('Instagram');
-    expect(detectPlatform('Mozilla/5.0 (Linux; Android 14) WhatsApp/2.24.20', false, 5).inAppBrowser).toBe('WhatsApp');
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) BytedanceWebview/d8a21c6', false, 5).inAppBrowser).toBe('TikTok');
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) [FBAN/FBIOS;FBAV/480.0]', false, 5).inAppBrowser).toBe('Facebook');
-    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) LinkedInApp/9.29', false, 5).inAppBrowser).toBe('LinkedIn');
+    const instagram = detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Instagram 350.0.0', false, 5);
+    expect(instagram.inAppBrowser).toBe('Instagram');
+    expect(instagram.blocksGoogleOAuth).toBe(true);
+
+    const tiktok = detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) BytedanceWebview/d8a21c6', false, 5);
+    expect(tiktok.inAppBrowser).toBe('TikTok');
+    expect(tiktok.blocksGoogleOAuth).toBe(true);
+
+    const fb = detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) [FBAN/FBIOS;FBAV/480.0]', false, 5);
+    expect(fb.inAppBrowser).toBe('Facebook');
+    expect(fb.blocksGoogleOAuth).toBe(true);
+
+    const reddit = detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Reddit/Version 2026.4', false, 5);
+    expect(reddit.inAppBrowser).toBe('Reddit');
+    expect(reddit.blocksGoogleOAuth).toBe(true);
   });
 
-  it('builds a valid Android Chrome intent URL with fallback for escaping Gmail/in-app tabs', () => {
-    const url = buildAndroidChromeIntentUrl('https://korsen.vercel.app/p/demo?ref=saiyam');
-    expect(url).toBe(
-      'intent://korsen.vercel.app/p/demo?ref=saiyam#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fkorsen.vercel.app%2Fp%2Fdemo%3Fref%3Dsaiyam;end',
-    );
-    expect(buildAndroidChromeIntentUrl('javascript:alert(1)')).toBeNull();
+  it('appends and reads ?install=1 for copied links', () => {
+    const withParam = buildInstallUrl('https://korsen.vercel.app/p/demo?ref=saiyam');
+    expect(withParam).toBe('https://korsen.vercel.app/p/demo?ref=saiyam&install=1');
+    expect(hasInstallIntentParam('?ref=saiyam&install=1')).toBe(true);
+    expect(hasInstallIntentParam('?ref=saiyam')).toBe(false);
   });
 
   it('respects the 7-day dismiss cooldown without nagging', () => {

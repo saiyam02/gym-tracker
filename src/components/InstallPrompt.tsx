@@ -1,35 +1,34 @@
 import { Check, CheckCircle2, Copy, Download, ExternalLink, MoreVertical, PlusSquare, Smartphone, X } from 'lucide-react';
 import { useState } from 'react';
 import {
-  buildAndroidChromeIntentUrl,
+  buildInstallUrl,
   clearMarkedInstalled,
   dismissInstallCard,
+  hasInstallIntentParam,
   triggerNativeInstall,
   useInstallPrompt,
+  type InAppBrowser,
 } from '../lib/install';
 import { Button, Sheet, cx } from './ui';
 
 /**
- * Shown only when the user opened Korsen inside an in-app browser (Gmail, Reddit, Instagram, WhatsApp, etc.),
- * where PWA install doesn't exist and Google Sign-In is frequently blocked.
+ * Shown ONLY in strict embedded WebViews (Instagram, Facebook, TikTok, LinkedIn, Reddit, X, Snapchat)
+ * where Google Sign-In itself is blocked with `403 disallowed_useragent`.
+ * Never shown in Gmail/WhatsApp Chrome Custom Tabs where Google Sign-In works fine.
  */
 export function InAppBrowserBanner({ className }: { className?: string }) {
   const { platform } = useInstallPrompt();
   const [hidden, setHidden] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  if (!platform.inAppBrowser || platform.isStandalone || hidden) return null;
+  if (!platform.blocksGoogleOAuth || !platform.inAppBrowser || platform.isStandalone || hidden) return null;
 
-  const targetBrowser = platform.os === 'ios' ? 'Safari' : 'Chrome';
   const menuSymbol = platform.os === 'android' ? '⋮' : '⋯';
-  const chromeIntentUrl =
-    platform.os === 'android' && typeof window !== 'undefined'
-      ? buildAndroidChromeIntentUrl(window.location.href)
-      : null;
+  const browserLabel = platform.os === 'ios' ? 'Safari' : 'your browser';
 
   const copyUrl = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(buildInstallUrl(window.location.href));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -48,16 +47,8 @@ export function InAppBrowserBanner({ className }: { className?: string }) {
       <div className="min-w-0 flex-1 leading-snug">
         <span className="font-bold text-white">Opened in {platform.inAppBrowser}</span>
         {' — '}tap <span className="font-bold text-white">{menuSymbol}</span> →{' '}
-        <span className="font-bold text-white">Open in {targetBrowser}</span> to install Korsen &amp; sign in smoothly.
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {chromeIntentUrl && (
-            <a
-              href={chromeIntentUrl}
-              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-extrabold text-black active:scale-95"
-            >
-              <ExternalLink size={11} /> Open in Chrome
-            </a>
-          )}
+        <span className="font-bold text-white">Open in {browserLabel}</span> so Google Sign-In &amp; app install work smoothly.
+        <div className="mt-1.5 flex items-center gap-2">
           <button
             type="button"
             onClick={copyUrl}
@@ -81,14 +72,16 @@ export function InAppBrowserBanner({ className }: { className?: string }) {
 
 /**
  * Smart OS-aware install card:
- *  - Android Chrome/Edge: real 1-tap native install prompt (no menus!).
- *  - iPhone/iPad Safari: crisp 2-step visual guide sheet.
+ *  - Always presents a friendly "Install" CTA (never "How" or "Open in Chrome").
+ *  - Android/Desktop normal browser: real 1-tap native install prompt.
+ *  - In-app browser (Gmail, WhatsApp, Reddit, etc.) or iOS: crisp 2-step guide sheet.
  *  - Already installed: hidden on Home, shows "Installed" confirmation in Settings.
  */
 export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 'settings' }) {
   const { platform, canNativeInstall, dismissed } = useInstallPrompt();
   const [guideOpen, setGuideOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const forceShow = hasInstallIntentParam();
 
   if (platform.installed) {
     if (placement === 'home') return null;
@@ -112,9 +105,9 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
     );
   }
 
-  // On Home, stay invisible if dismissed within the last 7 days, inside an in-app browser, or on desktop without native prompt
+  // On Home, respect 7-day dismiss cooldown (unless arrived via ?install=1), and stay hidden on desktop without native prompt
   if (placement === 'home') {
-    if (dismissed || platform.inAppBrowser) return null;
+    if (dismissed && !forceShow) return null;
     if (platform.os === 'desktop' && !canNativeInstall) return null;
   }
 
@@ -134,7 +127,7 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
     ? '1 tap · Adds Korsen straight to your apps & works offline'
     : platform.os === 'ios'
       ? '5 sec · Fullscreen app icon on your iPhone & works offline'
-      : 'Adds Korsen to your home screen for instant 1-tap gym logging';
+      : 'Fullscreen app icon on your phone & works offline';
 
   return (
     <>
@@ -158,7 +151,7 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
           className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-accent px-3 py-2 text-xs font-extrabold text-black active:scale-95 disabled:opacity-60"
         >
           <Download size={13} />
-          {canNativeInstall ? 'Install' : 'How'}
+          Install
         </button>
         {placement === 'home' && (
           <button
@@ -172,21 +165,26 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
         )}
       </div>
 
-      <InstallGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} os={platform.os} isIosNonSafari={platform.isIosNonSafari} />
+      <InstallGuideSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        os={platform.os}
+        inAppBrowser={platform.inAppBrowser}
+        isIosNonSafari={platform.isIosNonSafari}
+      />
     </>
   );
 }
 
 /**
- * Compact optional "Install app first" button for the Login screen.
- * Helps iPhone users avoid signing in twice (Safari vs installed PWA) and gives Android users
- * a 1-tap native install option before signing in — without blocking browser sign-in.
+ * Compact optional "Install Korsen app" button for the Login screen.
+ * Works cleanly on iPhone, Android browsers, AND in-app browsers like Gmail/WhatsApp.
  */
 export function InstallLoginButton() {
   const { platform, canNativeInstall } = useInstallPrompt();
   const [guideOpen, setGuideOpen] = useState(false);
 
-  if (platform.installed || platform.inAppBrowser) return null;
+  if (platform.installed) return null;
   if (platform.os === 'desktop' && !canNativeInstall) return null;
 
   const handleTap = async () => {
@@ -209,10 +207,16 @@ export function InstallLoginButton() {
         {platform.os === 'ios'
           ? 'Install app first (sign in once inside the app)'
           : canNativeInstall
-            ? 'Install Korsen app to your phone (1 tap)'
-            : 'Add Korsen to your home screen'}
+            ? 'Install Korsen app (1 tap)'
+            : 'Install Korsen app'}
       </button>
-      <InstallGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} os={platform.os} isIosNonSafari={platform.isIosNonSafari} />
+      <InstallGuideSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        os={platform.os}
+        inAppBrowser={platform.inAppBrowser}
+        isIosNonSafari={platform.isIosNonSafari}
+      />
     </>
   );
 }
@@ -231,71 +235,151 @@ function InstallGuideSheet({
   open,
   onClose,
   os,
+  inAppBrowser,
   isIosNonSafari,
 }: {
   open: boolean;
   onClose: () => void;
   os: 'ios' | 'android' | 'desktop';
+  inAppBrowser: InAppBrowser;
   isIosNonSafari: boolean;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  const copyInstallLink = async () => {
+    try {
+      await navigator.clipboard.writeText(buildInstallUrl(window.location.href));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      /* ignore */
+    }
+  };
+
   return (
     <Sheet open={open} onClose={onClose} title="Install Korsen">
       <div className="space-y-4">
-        <p className="text-xs leading-relaxed text-muted">
-          No App Store download needed — add Korsen to your home screen in 5 seconds for fullscreen speed and offline gym logging.
-        </p>
+        {inAppBrowser ? (
+          <>
+            <p className="text-xs leading-relaxed text-muted">
+              {inAppBrowser}&rsquo;s mini-browser doesn&rsquo;t allow installing apps directly — open Korsen in{' '}
+              {os === 'ios' ? 'Safari' : 'your browser'} and it installs in 1 tap:
+            </p>
 
-        {os === 'ios' ? (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15">
-                <IosShareIcon />
+            {os === 'ios' ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                    <ExternalLink size={20} />
+                  </div>
+                  <div className="text-sm">
+                    <div className="font-bold text-white">1. Open in Safari</div>
+                    <div className="text-xs text-muted">Tap the compass icon or <b>⋯</b> → <b>Open in Safari</b></div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                    <PlusSquare size={20} />
+                  </div>
+                  <div className="text-sm">
+                    <div className="font-bold text-white">2. Tap Share → Add to Home Screen</div>
+                    <div className="text-xs text-muted">Takes 5 seconds — no App Store download needed</div>
+                  </div>
+                </div>
               </div>
-              <div className="text-sm">
-                <div className="font-bold text-white">1. Tap the Share button</div>
-                <div className="text-xs text-muted">
-                  {isIosNonSafari
-                    ? 'At the top-right of Chrome/Firefox (or open in Safari for the cleanest experience)'
-                    : 'At the bottom center of Safari'}
+            ) : (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                    <MoreVertical size={20} />
+                  </div>
+                  <div className="text-sm">
+                    <div className="font-bold text-white">1. Tap ⋮ → &ldquo;Open in browser&rdquo;</div>
+                    <div className="text-xs text-muted">Top-right menu — opens in your default browser</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                    <Download size={20} />
+                  </div>
+                  <div className="text-sm">
+                    <div className="font-bold text-white">2. Tap &ldquo;Install&rdquo;</div>
+                    <div className="text-xs text-muted">Installs straight to your apps in 1 tap</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={copyInstallLink}>
+                {copied ? <><Check size={15} className="text-accent" /> Copied</> : <><Copy size={15} /> Copy link</>}
+              </Button>
+              <Button className="flex-1" onClick={onClose}>Got it</Button>
+            </div>
+          </>
+        ) : os === 'ios' ? (
+          <>
+            <p className="text-xs leading-relaxed text-muted">
+              No App Store download needed — add Korsen to your home screen in 5 seconds for fullscreen speed and offline gym logging.
+            </p>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15">
+                  <IosShareIcon />
+                </div>
+                <div className="text-sm">
+                  <div className="font-bold text-white">1. Tap the Share button</div>
+                  <div className="text-xs text-muted">
+                    {isIosNonSafari
+                      ? 'At the top-right of your browser (or open in Safari for the cleanest experience)'
+                      : 'At the bottom center of Safari'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                  <PlusSquare size={20} />
+                </div>
+                <div className="text-sm">
+                  <div className="font-bold text-white">2. Tap &ldquo;Add to Home Screen&rdquo;</div>
+                  <div className="text-xs text-muted">Scroll down slightly in the menu, then tap <b>Add</b></div>
                 </div>
               </div>
             </div>
-
-            <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                <PlusSquare size={20} />
-              </div>
-              <div className="text-sm">
-                <div className="font-bold text-white">2. Tap &ldquo;Add to Home Screen&rdquo;</div>
-                <div className="text-xs text-muted">Scroll down slightly in the menu, then tap <b>Add</b></div>
-              </div>
-            </div>
-          </div>
+            <Button className="w-full" onClick={onClose}>Got it</Button>
+          </>
         ) : (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                <MoreVertical size={20} />
+          <>
+            <p className="text-xs leading-relaxed text-muted">
+              No App Store download needed — add Korsen to your home screen in 5 seconds for fullscreen speed and offline gym logging.
+            </p>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                  <MoreVertical size={20} />
+                </div>
+                <div className="text-sm">
+                  <div className="font-bold text-white">1. Tap your browser menu (⋮)</div>
+                  <div className="text-xs text-muted">Usually in the top-right corner of your browser</div>
+                </div>
               </div>
-              <div className="text-sm">
-                <div className="font-bold text-white">1. Tap the browser menu (⋮)</div>
-                <div className="text-xs text-muted">Top-right corner of Chrome, Edge, or Samsung Internet</div>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                <Download size={20} />
-              </div>
-              <div className="text-sm">
-                <div className="font-bold text-white">2. Tap &ldquo;Install app&rdquo;</div>
-                <div className="text-xs text-muted">Or &ldquo;Add to Home screen&rdquo; — Korsen appears right in your app drawer</div>
+              <div className="flex items-center gap-3 rounded-2xl border border-line bg-card2/60 p-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                  <Download size={20} />
+                </div>
+                <div className="text-sm">
+                  <div className="font-bold text-white">2. Tap &ldquo;Install app&rdquo;</div>
+                  <div className="text-xs text-muted">Or &ldquo;Add to Home screen&rdquo; — Korsen appears right in your apps</div>
+                </div>
               </div>
             </div>
-          </div>
+            <Button className="w-full" onClick={onClose}>Got it</Button>
+          </>
         )}
-
-        <Button className="w-full" onClick={onClose}>Got it</Button>
       </div>
     </Sheet>
   );

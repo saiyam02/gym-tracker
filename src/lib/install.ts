@@ -34,6 +34,8 @@ export interface PlatformInfo {
   /** True ONLY when currently running inside the installed standalone PWA window. */
   isStandalone: boolean;
   inAppBrowser: InAppBrowser;
+  /** True only in strict embedded WebViews (Instagram/Facebook/TikTok/etc.) where Google OAuth returns 403. */
+  blocksGoogleOAuth: boolean;
   isIosNonSafari: boolean;
 }
 
@@ -96,19 +98,36 @@ export function detectPlatform(
   const os: PlatformOS = isIos ? 'ios' : isAndroid ? 'android' : 'desktop';
 
   let inAppBrowser: InAppBrowser = null;
+  let blocksGoogleOAuth = false;
   if (/Gmail|GSA\//i.test(ua)) inAppBrowser = 'Gmail';
-  else if (/Instagram/i.test(ua)) inAppBrowser = 'Instagram';
-  else if (/Reddit/i.test(ua)) inAppBrowser = 'Reddit';
-  else if (/WhatsApp/i.test(ua)) inAppBrowser = 'WhatsApp';
-  else if (/FBAN|FBAV|FB_IAB/i.test(ua)) inAppBrowser = 'Facebook';
-  else if (/BytedanceWebview|TikTok|musical_ly/i.test(ua)) inAppBrowser = 'TikTok';
-  else if (/LinkedInApp/i.test(ua)) inAppBrowser = 'LinkedIn';
-  else if (/Twitter/i.test(ua)) inAppBrowser = 'X';
-  else if (/Snapchat/i.test(ua)) inAppBrowser = 'Snapchat';
-  else inAppBrowser = detectInAppFromReferrer(referrer);
+  else if (/Instagram/i.test(ua)) {
+    inAppBrowser = 'Instagram';
+    blocksGoogleOAuth = true;
+  } else if (/Reddit/i.test(ua)) {
+    inAppBrowser = 'Reddit';
+    blocksGoogleOAuth = true;
+  } else if (/WhatsApp/i.test(ua)) inAppBrowser = 'WhatsApp';
+  else if (/FBAN|FBAV|FB_IAB/i.test(ua)) {
+    inAppBrowser = 'Facebook';
+    blocksGoogleOAuth = true;
+  } else if (/BytedanceWebview|TikTok|musical_ly/i.test(ua)) {
+    inAppBrowser = 'TikTok';
+    blocksGoogleOAuth = true;
+  } else if (/LinkedInApp/i.test(ua)) {
+    inAppBrowser = 'LinkedIn';
+    blocksGoogleOAuth = true;
+  } else if (/Twitter/i.test(ua)) {
+    inAppBrowser = 'X';
+    blocksGoogleOAuth = true;
+  } else if (/Snapchat/i.test(ua)) {
+    inAppBrowser = 'Snapchat';
+    blocksGoogleOAuth = true;
+  } else {
+    inAppBrowser = detectInAppFromReferrer(referrer);
+  }
 
   const isIosNonSafari = isIos && !inAppBrowser && /CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-  return { os, installed: isStandalone, isStandalone, inAppBrowser, isIosNonSafari };
+  return { os, installed: isStandalone, isStandalone, inAppBrowser, blocksGoogleOAuth, isIosNonSafari };
 }
 
 function readSessionInApp(): InAppBrowser {
@@ -132,7 +151,14 @@ function saveSessionInApp(app: InAppBrowser): void {
 
 function readBrowserPlatform(): PlatformInfo {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return { os: 'desktop', installed: false, isStandalone: false, inAppBrowser: null, isIosNonSafari: false };
+    return {
+      os: 'desktop',
+      installed: false,
+      isStandalone: false,
+      inAppBrowser: null,
+      blocksGoogleOAuth: false,
+      isIosNonSafari: false,
+    };
   }
   const standalone =
     window.matchMedia?.('(display-mode: standalone)').matches === true ||
@@ -148,16 +174,22 @@ function readBrowserPlatform(): PlatformInfo {
   return cached ? { ...detected, inAppBrowser: cached } : detected;
 }
 
-/** Builds an Android intent:// URL that jumps out of Gmail / in-app Chrome Custom Tabs straight into full Chrome. */
-export function buildAndroidChromeIntentUrl(href: string): string | null {
+/** Appends `?install=1` to a URL so pasting/opening it in the user's main browser prioritizes the install card. */
+export function buildInstallUrl(href: string): string {
   try {
     const u = new URL(href);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    const scheme = u.protocol.replace(':', '');
-    const rest = `${u.host}${u.pathname}${u.search}${u.hash}`;
-    return `intent://${rest}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+    u.searchParams.set('install', '1');
+    return u.toString();
   } catch {
-    return null;
+    return href;
+  }
+}
+
+export function hasInstallIntentParam(search = typeof window !== 'undefined' ? window.location.search : ''): boolean {
+  try {
+    return new URLSearchParams(search).get('install') === '1';
+  } catch {
+    return false;
   }
 }
 
