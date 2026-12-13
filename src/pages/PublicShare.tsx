@@ -427,7 +427,7 @@ export default function PublicShare() {
           >
             {session ? 'Go to my Progress' : 'Start my Korsen log'} <ArrowRight size={17} />
           </Button>
-          <InstallLoginButton />
+          <InstallLoginButton variant="compact" />
           {!session && (
             <div className="mt-2 text-[11px] text-muted">45-sec setup · Offline-first · Private by default</div>
           )}

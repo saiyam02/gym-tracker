@@ -1,6 +1,6 @@
 import { Check, Flame, Lock, Mail, Sparkles, Trophy, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { InAppBrowserBanner, InstallLoginButton } from '../components/InstallPrompt';
+import { InAppBrowserBanner, InstallHeaderPill, InstallLoginButton } from '../components/InstallPrompt';
 import { Button, cx, Sheet } from '../components/ui';
 import { useAuth } from '../lib/auth';
 
@@ -161,10 +161,14 @@ export default function Login() {
               <div className="text-[10px] font-medium uppercase tracking-wider text-muted">Lift · Fuel · Transform</div>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-            Free & Offline-First
-          </span>
+          <InstallHeaderPill
+            fallback={
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                Free & Offline-First
+              </span>
+            }
+          />
         </header>
 
         <InAppBrowserBanner className="mt-3" />

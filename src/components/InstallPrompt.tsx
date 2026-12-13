@@ -177,15 +177,16 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
 }
 
 /**
- * Compact optional "Install Korsen app" button for the Login screen.
- * Works cleanly on iPhone, Android browsers, AND in-app browsers like Gmail/WhatsApp.
+ * Prominent top-header "Install App" pill for Login (immediately visible above the fold).
+ * Falls back to `fallback` (e.g. "Free & Offline-First") when already installed or on non-installable desktop.
  */
-export function InstallLoginButton() {
+export function InstallHeaderPill({ fallback }: { fallback?: React.ReactNode }) {
   const { platform, canNativeInstall } = useInstallPrompt();
   const [guideOpen, setGuideOpen] = useState(false);
 
-  if (platform.installed) return null;
-  if (platform.os === 'desktop' && !canNativeInstall) return null;
+  if (platform.installed || (platform.os === 'desktop' && !canNativeInstall)) {
+    return <>{fallback ?? null}</>;
+  }
 
   const handleTap = async () => {
     if (canNativeInstall) {
@@ -201,15 +202,83 @@ export function InstallLoginButton() {
       <button
         type="button"
         onClick={handleTap}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-accent/25 bg-accent/8 px-3 py-2 text-xs font-semibold text-accent transition active:scale-[0.98]"
+        className="inline-flex items-center gap-1.5 rounded-full border border-accent/60 bg-accent px-3 py-1.5 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(198,244,50,0.3)] transition active:scale-95"
       >
-        <Download size={14} />
-        {platform.os === 'ios'
-          ? 'Install app first (sign in once inside the app)'
-          : canNativeInstall
-            ? 'Install Korsen app (1 tap)'
-            : 'Install Korsen app'}
+        <Download size={13} />
+        Install App
       </button>
+      <InstallGuideSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        os={platform.os}
+        inAppBrowser={platform.inAppBrowser}
+        isIosNonSafari={platform.isIosNonSafari}
+      />
+    </>
+  );
+}
+
+/**
+ * Install CTA for Login (prominent card) and PublicShare (compact button).
+ * Works cleanly on iPhone, Android browsers, AND in-app browsers like Gmail/WhatsApp.
+ */
+export function InstallLoginButton({ variant = 'card' }: { variant?: 'card' | 'compact' }) {
+  const { platform, canNativeInstall } = useInstallPrompt();
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  if (platform.installed) return null;
+  if (platform.os === 'desktop' && !canNativeInstall) return null;
+
+  const handleTap = async () => {
+    if (canNativeInstall) {
+      const outcome = await triggerNativeInstall();
+      if (outcome === 'unavailable') setGuideOpen(true);
+      return;
+    }
+    setGuideOpen(true);
+  };
+
+  const subtitle =
+    platform.os === 'ios'
+      ? 'Sign in once inside the app · 5 sec setup'
+      : canNativeInstall
+        ? '1 tap · Fullscreen & works offline in the gym'
+        : 'Fullscreen app icon & works offline in the gym';
+
+  return (
+    <>
+      {variant === 'compact' ? (
+        <button
+          type="button"
+          onClick={handleTap}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2.5 text-xs font-bold text-accent transition active:scale-[0.98]"
+        >
+          <Download size={14} />
+          {platform.os === 'ios'
+            ? 'Install app first (sign in once inside the app)'
+            : canNativeInstall
+              ? 'Install Korsen app (1 tap)'
+              : 'Install Korsen app'}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleTap}
+          className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-accent/45 bg-gradient-to-r from-accent/16 via-card to-card p-3 text-left shadow-[0_0_24px_rgba(198,244,50,0.12)] transition active:scale-[0.98]"
+        >
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/45 bg-accent/20 text-accent">
+            <Smartphone size={19} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-extrabold text-white">Install Korsen App</div>
+            <div className="mt-0.5 text-[11px] leading-snug text-muted">{subtitle}</div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-extrabold text-black">
+            <Download size={12} />
+            Install
+          </span>
+        </button>
+      )}
       <InstallGuideSheet
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
