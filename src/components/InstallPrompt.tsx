@@ -1,10 +1,16 @@
 import { Check, CheckCircle2, Copy, Download, ExternalLink, MoreVertical, PlusSquare, Smartphone, X } from 'lucide-react';
 import { useState } from 'react';
-import { dismissInstallCard, triggerNativeInstall, useInstallPrompt } from '../lib/install';
+import {
+  buildAndroidChromeIntentUrl,
+  clearMarkedInstalled,
+  dismissInstallCard,
+  triggerNativeInstall,
+  useInstallPrompt,
+} from '../lib/install';
 import { Button, Sheet, cx } from './ui';
 
 /**
- * Shown only when the user opened Korsen inside an in-app browser (Reddit, Instagram, WhatsApp, etc.),
+ * Shown only when the user opened Korsen inside an in-app browser (Gmail, Reddit, Instagram, WhatsApp, etc.),
  * where PWA install doesn't exist and Google Sign-In is frequently blocked.
  */
 export function InAppBrowserBanner({ className }: { className?: string }) {
@@ -12,9 +18,14 @@ export function InAppBrowserBanner({ className }: { className?: string }) {
   const [hidden, setHidden] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  if (!platform.inAppBrowser || platform.installed || hidden) return null;
+  if (!platform.inAppBrowser || platform.isStandalone || hidden) return null;
 
   const targetBrowser = platform.os === 'ios' ? 'Safari' : 'Chrome';
+  const menuSymbol = platform.os === 'android' ? '⋮' : '⋯';
+  const chromeIntentUrl =
+    platform.os === 'android' && typeof window !== 'undefined'
+      ? buildAndroidChromeIntentUrl(window.location.href)
+      : null;
 
   const copyUrl = async () => {
     try {
@@ -36,9 +47,17 @@ export function InAppBrowserBanner({ className }: { className?: string }) {
       <ExternalLink size={16} className="mt-0.5 shrink-0 text-amber-300" />
       <div className="min-w-0 flex-1 leading-snug">
         <span className="font-bold text-white">Opened in {platform.inAppBrowser}</span>
-        {' — '}tap <span className="font-bold text-white">⋯</span> →{' '}
-        <span className="font-bold text-white">Open in {targetBrowser}</span> to sign in with Google &amp; install Korsen.
-        <div className="mt-1.5 flex items-center gap-2">
+        {' — '}tap <span className="font-bold text-white">{menuSymbol}</span> →{' '}
+        <span className="font-bold text-white">Open in {targetBrowser}</span> to install Korsen &amp; sign in smoothly.
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {chromeIntentUrl && (
+            <a
+              href={chromeIntentUrl}
+              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-extrabold text-black active:scale-95"
+            >
+              <ExternalLink size={11} /> Open in Chrome
+            </a>
+          )}
           <button
             type="button"
             onClick={copyUrl}
@@ -76,10 +95,19 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
     return (
       <div className="flex items-center gap-2.5 rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm">
         <CheckCircle2 size={18} className="shrink-0 text-accent" />
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="font-semibold text-white">Korsen is installed on this device</div>
           <div className="text-xs text-muted">Runs fullscreen &amp; offline like a native app</div>
         </div>
+        {!platform.isStandalone && (
+          <button
+            type="button"
+            onClick={() => clearMarkedInstalled()}
+            className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/15"
+          >
+            Reinstall
+          </button>
+        )}
       </div>
     );
   }

@@ -10,11 +10,29 @@
 import { useSyncExternalStore } from 'react';
 
 export type PlatformOS = 'ios' | 'android' | 'desktop';
-export type InAppBrowser = 'Instagram' | 'Reddit' | 'WhatsApp' | 'Facebook' | 'TikTok' | 'LinkedIn' | 'X' | 'Snapchat' | null;
+export type InAppBrowser =
+  | 'Gmail'
+  | 'Outlook'
+  | 'Instagram'
+  | 'Reddit'
+  | 'WhatsApp'
+  | 'Telegram'
+  | 'Facebook'
+  | 'TikTok'
+  | 'LinkedIn'
+  | 'X'
+  | 'Snapchat'
+  | 'Slack'
+  | 'Discord'
+  | 'this app'
+  | null;
 
 export interface PlatformInfo {
   os: PlatformOS;
+  /** True when running as an installed standalone PWA OR marked installed on this device. */
   installed: boolean;
+  /** True ONLY when currently running inside the installed standalone PWA window. */
+  isStandalone: boolean;
   inAppBrowser: InAppBrowser;
   isIosNonSafari: boolean;
 }
@@ -26,20 +44,60 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = 'pwa:install_dismissed_at';
 const INSTALLED_KEY = 'pwa:installed';
+const INAPP_SESSION_KEY = 'pwa:inapp_browser';
 const DISMISS_COOLDOWN_MS = 7 * 864e5; // 7 days
+
+const ANDROID_BROWSERS = new Set([
+  'com.android.chrome',
+  'com.chrome.beta',
+  'com.chrome.dev',
+  'com.chrome.canary',
+  'com.sec.android.app.sbrowser',
+  'org.mozilla.firefox',
+  'com.microsoft.emmx',
+  'com.brave.browser',
+  'com.opera.browser',
+  'com.opera.mini.native',
+  'com.duckduckgo.mobile.android',
+  'com.vivaldi.browser',
+]);
+
+function detectInAppFromReferrer(referrer: string): InAppBrowser {
+  if (!referrer) return null;
+  const match = referrer.match(/^android-app:\/\/([^/]+)/i);
+  if (!match) return null;
+  const pkg = match[1].toLowerCase();
+  if (ANDROID_BROWSERS.has(pkg)) return null;
+  if (pkg.includes('google.android.gm')) return 'Gmail';
+  if (pkg.includes('outlook')) return 'Outlook';
+  if (pkg.includes('whatsapp')) return 'WhatsApp';
+  if (pkg.includes('reddit')) return 'Reddit';
+  if (pkg.includes('instagram')) return 'Instagram';
+  if (pkg.includes('telegram')) return 'Telegram';
+  if (pkg.includes('facebook') || pkg.includes('orca')) return 'Facebook';
+  if (pkg.includes('tiktok') || pkg.includes('musically')) return 'TikTok';
+  if (pkg.includes('linkedin')) return 'LinkedIn';
+  if (pkg.includes('twitter')) return 'X';
+  if (pkg.includes('snapchat')) return 'Snapchat';
+  if (pkg.includes('slack')) return 'Slack';
+  if (pkg.includes('discord')) return 'Discord';
+  return 'this app';
+}
 
 /** Pure, unit-testable platform detector. */
 export function detectPlatform(
   ua: string,
   isStandalone: boolean,
   maxTouchPoints = 0,
+  referrer = '',
 ): PlatformInfo {
   const isIos = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1);
   const isAndroid = !isIos && /Android/i.test(ua);
   const os: PlatformOS = isIos ? 'ios' : isAndroid ? 'android' : 'desktop';
 
   let inAppBrowser: InAppBrowser = null;
-  if (/Instagram/i.test(ua)) inAppBrowser = 'Instagram';
+  if (/Gmail|GSA\//i.test(ua)) inAppBrowser = 'Gmail';
+  else if (/Instagram/i.test(ua)) inAppBrowser = 'Instagram';
   else if (/Reddit/i.test(ua)) inAppBrowser = 'Reddit';
   else if (/WhatsApp/i.test(ua)) inAppBrowser = 'WhatsApp';
   else if (/FBAN|FBAV|FB_IAB/i.test(ua)) inAppBrowser = 'Facebook';
@@ -47,19 +105,60 @@ export function detectPlatform(
   else if (/LinkedInApp/i.test(ua)) inAppBrowser = 'LinkedIn';
   else if (/Twitter/i.test(ua)) inAppBrowser = 'X';
   else if (/Snapchat/i.test(ua)) inAppBrowser = 'Snapchat';
+  else inAppBrowser = detectInAppFromReferrer(referrer);
 
   const isIosNonSafari = isIos && !inAppBrowser && /CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-  return { os, installed: isStandalone, inAppBrowser, isIosNonSafari };
+  return { os, installed: isStandalone, isStandalone, inAppBrowser, isIosNonSafari };
+}
+
+function readSessionInApp(): InAppBrowser {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    return (sessionStorage.getItem(INAPP_SESSION_KEY) as InAppBrowser) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionInApp(app: InAppBrowser): void {
+  try {
+    if (typeof sessionStorage !== 'undefined' && app) {
+      sessionStorage.setItem(INAPP_SESSION_KEY, app);
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 function readBrowserPlatform(): PlatformInfo {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return { os: 'desktop', installed: false, inAppBrowser: null, isIosNonSafari: false };
+    return { os: 'desktop', installed: false, isStandalone: false, inAppBrowser: null, isIosNonSafari: false };
   }
   const standalone =
     window.matchMedia?.('(display-mode: standalone)').matches === true ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return detectPlatform(navigator.userAgent ?? '', standalone, navigator.maxTouchPoints ?? 0);
+  const referrer = typeof document !== 'undefined' ? document.referrer ?? '' : '';
+  const detected = detectPlatform(navigator.userAgent ?? '', standalone, navigator.maxTouchPoints ?? 0, referrer);
+  if (detected.inAppBrowser) {
+    saveSessionInApp(detected.inAppBrowser);
+    return detected;
+  }
+  // Preserve Android Custom Tab detection across internal redirects/reloads within the same tab session
+  const cached = !standalone ? readSessionInApp() : null;
+  return cached ? { ...detected, inAppBrowser: cached } : detected;
+}
+
+/** Builds an Android intent:// URL that jumps out of Gmail / in-app Chrome Custom Tabs straight into full Chrome. */
+export function buildAndroidChromeIntentUrl(href: string): string | null {
+  try {
+    const u = new URL(href);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const scheme = u.protocol.replace(':', '');
+    const rest = `${u.host}${u.pathname}${u.search}${u.hash}`;
+    return `intent://${rest}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+  } catch {
+    return null;
+  }
 }
 
 export function isInstallDismissed(nowMs = Date.now()): boolean {
@@ -100,6 +199,12 @@ export function setMarkedInstalled(installed: boolean): void {
   } catch {
     /* ignore */
   }
+}
+
+export function clearMarkedInstalled(): void {
+  installedOverride = false;
+  setMarkedInstalled(false);
+  emit();
 }
 
 // ---------------- Global external store for beforeinstallprompt ----------------
