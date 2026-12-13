@@ -47,7 +47,7 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
     expect(iosChrome.inAppBrowser).toBeNull();
   });
 
-  it('detects Android Chrome and standalone installed state', () => {
+  it('detects Android Chrome, Samsung Internet, Edge, Firefox, Desktop browsers, and standalone installed state', () => {
     const androidChrome = detectPlatform(
       'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
       false,
@@ -61,6 +61,45 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
       blocksGoogleOAuth: false,
       isIosNonSafari: false,
     });
+
+    const samsung = detectPlatform(
+      'Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36',
+      false,
+      5,
+    );
+    expect(samsung.os).toBe('android');
+    expect(samsung.inAppBrowser).toBeNull();
+
+    const androidEdge = detectPlatform(
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.2903.50',
+      false,
+      5,
+    );
+    expect(androidEdge.os).toBe('android');
+    expect(androidEdge.inAppBrowser).toBeNull();
+
+    const androidFirefox = detectPlatform(
+      'Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0',
+      false,
+      5,
+    );
+    expect(androidFirefox.os).toBe('android');
+    expect(androidFirefox.inAppBrowser).toBeNull();
+
+    const desktopSafari = detectPlatform(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+      false,
+      0,
+    );
+    expect(desktopSafari.os).toBe('desktop');
+    expect(desktopSafari.inAppBrowser).toBeNull();
+
+    const desktopFirefox = detectPlatform(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0',
+      false,
+      0,
+    );
+    expect(desktopFirefox.os).toBe('desktop');
 
     const installedPwa = detectPlatform(
       'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
