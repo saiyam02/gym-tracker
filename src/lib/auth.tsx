@@ -85,16 +85,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const readRefProps = () => {
+    try {
+      const refSource = sessionStorage.getItem('korsen:ref_source') || undefined;
+      const refName =
+        new URLSearchParams(window.location.search).get('ref')?.trim() ||
+        sessionStorage.getItem('korsen:ref_name')?.trim() ||
+        undefined;
+      return {
+        ...(refSource ? { refSource } : {}),
+        ...(refName ? { refName: refName.slice(0, 40) } : {}),
+      };
+    } catch {
+      return {};
+    }
+  };
+
   const signIn = async () => {
     if (!supabase) return;
-    track('auth_signin', { method: 'google' });
+    track('auth_signin', { method: 'google', ...readRefProps() });
     await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
   };
 
   const signInWithEmail = async (email: string, password: string) => {
     if (!supabase) return { error: 'Cloud sign-in is not configured.' };
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (!error) track('auth_signin', { method: 'email' });
+    if (!error) track('auth_signin', { method: 'email', ...readRefProps() });
     return { error: error ? error.message : null };
   };
 
@@ -109,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
     if (error) return { error: error.message };
+    track('auth_signup', { method: 'email', ...readRefProps() });
     // If email confirmation is enabled in Supabase, session will be null until they click the link
     return { error: null, needsVerification: !data.session };
   };

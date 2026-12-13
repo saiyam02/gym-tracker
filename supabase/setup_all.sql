@@ -490,7 +490,29 @@ where created_at >= now() - interval '30 days'
 group by 1, 2, 3, 4, 5
 order by occurrences desc, last_seen desc;
 
+create or replace view public.v_metrics_share_funnel
+with (security_invoker = true) as
+with share_devices as (
+  select distinct device_id, coalesce(props->>'kind', case when screen = '/p/demo' then 'demo' else 'user' end) as link_kind
+  from public.app_events
+  where created_at >= now() - interval '30 days'
+    and (event = 'share_page_viewed' or screen in ('/p/demo', '/p/:slug'))
+)
+select
+  sd.link_kind,
+  count(distinct sd.device_id) as viewed_progress_link,
+  count(distinct e.device_id) filter (where e.event = 'share_cta_clicked') as clicked_join_cta,
+  count(distinct e.device_id) filter (where e.event in ('auth_signin', 'auth_signup')) as started_signup_or_login,
+  count(distinct e.device_id) filter (where e.event in ('install_accepted', 'app_installed')) as installed_app
+from share_devices sd
+left join public.app_events e
+  on e.device_id = sd.device_id
+ and e.created_at >= now() - interval '30 days'
+group by 1
+order by viewed_progress_link desc;
+
 revoke all on public.v_metrics_installs from anon, authenticated;
 revoke all on public.v_metrics_install_funnel from anon, authenticated;
 revoke all on public.v_metrics_features from anon, authenticated;
 revoke all on public.v_metrics_errors from anon, authenticated;
+revoke all on public.v_metrics_share_funnel from anon, authenticated;

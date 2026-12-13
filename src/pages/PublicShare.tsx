@@ -7,6 +7,7 @@ import { fetchPublicShare, type PublicShareRecord, type PublicShareSnapshot } fr
 import { fmtMuscle, fmtVolume, round, toDisplay } from '../lib/stats';
 import { InAppBrowserBanner, InstallAppCard, InstallLoginButton } from '../components/InstallPrompt';
 import { hasInstallIntentParam } from '../lib/install';
+import { track } from '../lib/telemetry';
 import { Button, cx } from '../components/ui';
 
 function fmtSignedWeight(kg: number, unit: 'kg' | 'lb') {
@@ -155,18 +156,21 @@ export default function PublicShare() {
   useEffect(() => {
     if (record?.snapshot) {
       document.title = `${record.snapshot.displayName}'s Progress — Korsen`;
+      track('share_page_viewed', { kind: isDemo ? 'demo' : 'user' });
     }
     return () => {
       document.title = 'Korsen — Lift · Fuel · Transform';
     };
-  }, [record]);
+  }, [record, isDemo]);
 
-  const joinApp = (refName?: string) => {
+  const joinApp = (refName?: string, cta: 'header' | 'bottom' | 'missing' = 'header') => {
     if (session) {
       nav('/');
       return;
     }
+    track('share_cta_clicked', { kind: isDemo ? 'demo' : 'user', cta });
     if (refName) sessionStorage.setItem('korsen:ref_name', refName);
+    sessionStorage.setItem('korsen:ref_source', isDemo ? 'demo' : 'user');
     nav(refName ? `/?ref=${encodeURIComponent(refName)}` : '/');
   };
 
@@ -423,7 +427,7 @@ export default function PublicShare() {
           <Button
             size="lg"
             className="mt-4 w-full shadow-[0_0_26px_rgba(198,244,50,0.3)]"
-            onClick={() => (session ? nav('/progress') : joinApp(snap.displayName))}
+            onClick={() => (session ? nav('/progress') : joinApp(snap.displayName, 'bottom'))}
           >
             {session ? 'Go to my Progress' : 'Start my Korsen log'} <ArrowRight size={17} />
           </Button>
