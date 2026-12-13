@@ -148,6 +148,46 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
   );
 }
 
+/**
+ * Compact optional "Install app first" button for the Login screen.
+ * Helps iPhone users avoid signing in twice (Safari vs installed PWA) and gives Android users
+ * a 1-tap native install option before signing in — without blocking browser sign-in.
+ */
+export function InstallLoginButton() {
+  const { platform, canNativeInstall } = useInstallPrompt();
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  if (platform.installed || platform.inAppBrowser) return null;
+  if (platform.os === 'desktop' && !canNativeInstall) return null;
+
+  const handleTap = async () => {
+    if (canNativeInstall) {
+      const outcome = await triggerNativeInstall();
+      if (outcome === 'unavailable') setGuideOpen(true);
+      return;
+    }
+    setGuideOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleTap}
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-accent/25 bg-accent/8 px-3 py-2 text-xs font-semibold text-accent transition active:scale-[0.98]"
+      >
+        <Download size={14} />
+        {platform.os === 'ios'
+          ? 'Install app first (sign in once inside the app)'
+          : canNativeInstall
+            ? 'Install Korsen app to your phone (1 tap)'
+            : 'Add Korsen to your home screen'}
+      </button>
+      <InstallGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} os={platform.os} isIosNonSafari={platform.isIosNonSafari} />
+    </>
+  );
+}
+
 function IosShareIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 text-accent" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

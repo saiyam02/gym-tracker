@@ -1,6 +1,6 @@
 import { Check, Flame, Lock, Mail, Sparkles, Trophy, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { InAppBrowserBanner } from '../components/InstallPrompt';
+import { InAppBrowserBanner, InstallLoginButton } from '../components/InstallPrompt';
 import { Button, cx, Sheet } from '../components/ui';
 import { useAuth } from '../lib/auth';
 
@@ -286,6 +286,8 @@ export default function Login() {
             <Mail size={17} className="text-accent" />
             Continue with Email
           </button>
+
+          <InstallLoginButton />
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-muted">
             <span className="inline-flex items-center gap-1"><Lock size={11} className="text-accent" /> Private sync</span>
