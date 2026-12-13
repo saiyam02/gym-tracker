@@ -5,7 +5,8 @@ import { useAuth } from '../lib/auth';
 import { getDemoShareRecord } from '../lib/demoShare';
 import { fetchPublicShare, type PublicShareRecord, type PublicShareSnapshot } from '../lib/share';
 import { fmtMuscle, fmtVolume, round, toDisplay } from '../lib/stats';
-import { InAppBrowserBanner } from '../components/InstallPrompt';
+import { InAppBrowserBanner, InstallAppCard, InstallLoginButton } from '../components/InstallPrompt';
+import { hasInstallIntentParam } from '../lib/install';
 import { Button, cx } from '../components/ui';
 
 function fmtSignedWeight(kg: number, unit: 'kg' | 'lb') {
@@ -236,11 +237,16 @@ export default function PublicShare() {
             onClick={() => joinApp(snap.displayName)}
             className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/12 px-3 py-1.5 text-xs font-bold text-accent active:scale-95"
           >
-            {session ? 'Open app' : 'Start tracking'} <ArrowRight size={12} />
+            {session ? 'My Home' : 'Start tracking'} <ArrowRight size={12} />
           </button>
         </header>
 
         <InAppBrowserBanner className="mb-3" />
+        {hasInstallIntentParam() && (
+          <div className="mb-3">
+            <InstallAppCard placement="home" />
+          </div>
+        )}
 
         {/* 1. HERO PROGRESS CARD */}
         <section className="rounded-3xl border border-line bg-card/95 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
@@ -421,6 +427,7 @@ export default function PublicShare() {
           >
             {session ? 'Go to my Progress' : 'Start my Korsen log'} <ArrowRight size={17} />
           </Button>
+          <InstallLoginButton />
           {!session && (
             <div className="mt-2 text-[11px] text-muted">45-sec setup · Offline-first · Private by default</div>
           )}

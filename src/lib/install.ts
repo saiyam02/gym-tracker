@@ -216,7 +216,11 @@ export function dismissInstallCard(nowMs = Date.now()): void {
 
 export function isMarkedInstalled(): boolean {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(INSTALLED_KEY) === '1';
+    // Clean up legacy permanent localStorage key so uninstalled users are never stuck without Install
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(INSTALLED_KEY)) {
+      localStorage.removeItem(INSTALLED_KEY);
+    }
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(INSTALLED_KEY) === '1';
   } catch {
     return false;
   }
@@ -224,9 +228,10 @@ export function isMarkedInstalled(): boolean {
 
 export function setMarkedInstalled(installed: boolean): void {
   try {
-    if (typeof localStorage !== 'undefined') {
-      if (installed) localStorage.setItem(INSTALLED_KEY, '1');
-      else localStorage.removeItem(INSTALLED_KEY);
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(INSTALLED_KEY);
+    if (typeof sessionStorage !== 'undefined') {
+      if (installed) sessionStorage.setItem(INSTALLED_KEY, '1');
+      else sessionStorage.removeItem(INSTALLED_KEY);
     }
   } catch {
     /* ignore */

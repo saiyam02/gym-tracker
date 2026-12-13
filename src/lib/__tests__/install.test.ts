@@ -13,6 +13,7 @@ import {
 describe('smart OS-aware PWA install & in-app browser detection', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('detects iPhone Safari, iPadOS Safari, and iOS Chrome accurately', () => {
@@ -156,8 +157,10 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
     expect(isInstallDismissed(t0 + 8 * 864e5)).toBe(false);
   });
 
-  it('persists installed state across reloads/back-nav and clears cleanly on uninstall', () => {
+  it('persists installed state in sessionStorage (survives back-nav/reload) and clears legacy localStorage so uninstalls recover', () => {
+    localStorage.setItem('pwa:installed', '1');
     expect(isMarkedInstalled()).toBe(false);
+    expect(localStorage.getItem('pwa:installed')).toBeNull();
     setMarkedInstalled(true);
     expect(isMarkedInstalled()).toBe(true);
     setMarkedInstalled(false);

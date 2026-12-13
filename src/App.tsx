@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ActiveWorkoutBar, BottomNav } from './components/BottomNav';
 import { RestTimerBar } from './components/RestTimerBar';
@@ -59,32 +59,44 @@ function OnboardingGate() {
   const row = useSettingsRow();
   const sync = useSyncExternalStore(subscribeSync, getSyncState);
   const [waited, setWaited] = useState(false);
+  const [dbTimedOut, setDbTimedOut] = useState(false);
   const [inWizard, setInWizard] = useState(false);
   const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('onboarding');
 
   useEffect(() => {
     const t = setTimeout(() => setWaited(true), 5000);
-    return () => clearTimeout(t);
+    const dbT = setTimeout(() => setDbTimedOut(true), 3000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(dbT);
+    };
   }, []);
 
-  const awaitingFirstSync = cloudEnabled && navigator.onLine && !row && !sync.lastSyncedAt && !waited;
-  const needs = preview || (row !== undefined && !awaitingFirstSync && !row?.onboarded_at && !(row && hasBasics(row)));
+  const effectiveRow = row === undefined && dbTimedOut ? null : row;
+  const awaitingFirstSync = cloudEnabled && navigator.onLine && !effectiveRow && !sync.lastSyncedAt && !waited;
+  const needs =
+    preview ||
+    (effectiveRow !== undefined && !awaitingFirstSync && !effectiveRow?.onboarded_at && !(effectiveRow && hasBasics(effectiveRow)));
 
   // existing users who already filled in the basics before setup existed: mark them as onboarded silently
   useEffect(() => {
-    if (!preview && row && !row.onboarded_at && hasBasics(row)) void updateSettings({ onboarded_at: new Date().toISOString() });
-  }, [row, preview]);
+    if (!preview && effectiveRow && !effectiveRow.onboarded_at && hasBasics(effectiveRow)) {
+      void updateSettings({ onboarded_at: new Date().toISOString() });
+    }
+  }, [effectiveRow, preview]);
 
   useEffect(() => {
     if (needs) setInWizard(true);
   }, [needs]);
 
-  if (row === undefined || awaitingFirstSync) return <Splash text={awaitingFirstSync ? 'Loading your data…' : undefined} />;
+  if (effectiveRow === undefined || awaitingFirstSync) {
+    return <Splash text={awaitingFirstSync ? 'Loading your data…' : 'Starting Korsen…'} />;
+  }
   if (needs || inWizard) {
     return (
-      <Suspense fallback={<Splash />}>
+      <Suspense fallback={<Splash text="Loading setup…" />}>
         <Onboarding
-          settings={row ?? DEFAULT_SETTINGS}
+          settings={effectiveRow ?? DEFAULT_SETTINGS}
           preview={preview}
           onFinish={() => {
             setInWizard(false);
@@ -125,22 +137,59 @@ function AppRoutes() {
   );
 }
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {
+    // Auto-reload once if a fresh deploy invalidated a lazy-loaded JS chunk
+    const key = 'korsen:chunk_reload_at';
+    const last = Number(sessionStorage.getItem(key) || '0');
+    if (Date.now() - last > 15_000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      window.location.reload();
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-bg px-6 text-center text-white">
+          <div className="text-4xl">🏋️</div>
+          <div className="text-base font-bold">Korsen updated in the background</div>
+          <p className="max-w-xs text-xs text-muted">Tap reload to open the latest version.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-1 rounded-xl bg-accent px-4 py-2 text-xs font-extrabold text-black"
+          >
+            Reload Korsen
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route
-            path="/p/:slug"
-            element={
-              <Suspense fallback={<Splash />}>
-                <PublicShare />
-              </Suspense>
-            }
-          />
-          <Route path="*" element={<Shell />} />
-        </Routes>
-      </AuthProvider>
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AuthProvider>
+          <Routes>
+            <Route
+              path="/p/:slug"
+              element={
+                <Suspense fallback={<Splash text="Loading progress…" />}>
+                  <PublicShare />
+                </Suspense>
+              }
+            />
+            <Route path="*" element={<Shell />} />
+          </Routes>
+        </AuthProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }

@@ -29,25 +29,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (data.session) {
-        await ensureLocalOwner(data.session.user.id);
-        startSyncLoop();
+    let settled = false;
+    const finishLoading = () => {
+      if (!settled) {
+        settled = true;
+        setLoading(false);
       }
-      setSession(data.session);
-      setLoading(false);
-    });
+    };
+    // Hard safety net: never trap the user on the splash icon if storage/auth hangs
+    const guard = setTimeout(finishLoading, 4000);
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (data.session) {
+          try {
+            await ensureLocalOwner(data.session.user.id);
+          } catch {
+            /* keep app usable even if IndexedDB is temporarily busy */
+          }
+          startSyncLoop();
+        }
+        setSession(data.session);
+      })
+      .catch(() => {
+        /* ignore and allow app to render */
+      })
+      .finally(() => {
+        clearTimeout(guard);
+        finishLoading();
+      });
+
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       if (s && event === 'SIGNED_IN') {
-        await ensureLocalOwner(s.user.id);
+        try {
+          await ensureLocalOwner(s.user.id);
+        } catch {
+          /* ignore */
+        }
         setSession(s);
+        finishLoading();
         startSyncLoop();
         void syncNow();
       } else {
         setSession(s);
+        if (event === 'INITIAL_SESSION') finishLoading();
       }
     });
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      clearTimeout(guard);
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = async () => {
