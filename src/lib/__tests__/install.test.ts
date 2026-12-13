@@ -1,6 +1,6 @@
 import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { detectPlatform, dismissInstallCard, isInstallDismissed } from '../install';
+import { detectPlatform, dismissInstallCard, isInstallDismissed, isMarkedInstalled, setMarkedInstalled } from '../install';
 
 describe('smart OS-aware PWA install & in-app browser detection', () => {
   beforeEach(() => {
@@ -63,5 +63,13 @@ describe('smart OS-aware PWA install & in-app browser detection', () => {
     dismissInstallCard(t0);
     expect(isInstallDismissed(t0 + 3 * 864e5)).toBe(true);
     expect(isInstallDismissed(t0 + 8 * 864e5)).toBe(false);
+  });
+
+  it('persists installed state across reloads/back-nav and clears cleanly on uninstall', () => {
+    expect(isMarkedInstalled()).toBe(false);
+    setMarkedInstalled(true);
+    expect(isMarkedInstalled()).toBe(true);
+    setMarkedInstalled(false);
+    expect(isMarkedInstalled()).toBe(false);
   });
 });

@@ -95,7 +95,8 @@ export function InstallAppCard({ placement = 'home' }: { placement?: 'home' | 's
       setInstalling(true);
       const outcome = await triggerNativeInstall();
       setInstalling(false);
-      if (outcome === 'unavailable') setGuideOpen(true);
+      if (outcome === 'dismissed' && placement === 'home') dismissInstallCard();
+      else if (outcome === 'unavailable') setGuideOpen(true);
       return;
     }
     setGuideOpen(true);

@@ -24,7 +24,8 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const DISMISS_KEY = 'korsen:install_dismissed_at';
+const DISMISS_KEY = 'pwa:install_dismissed_at';
+const INSTALLED_KEY = 'pwa:installed';
 const DISMISS_COOLDOWN_MS = 7 * 864e5; // 7 days
 
 /** Pure, unit-testable platform detector. */
@@ -82,6 +83,25 @@ export function dismissInstallCard(nowMs = Date.now()): void {
   emit();
 }
 
+export function isMarkedInstalled(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(INSTALLED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setMarkedInstalled(installed: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (installed) localStorage.setItem(INSTALLED_KEY, '1');
+      else localStorage.removeItem(INSTALLED_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 // ---------------- Global external store for beforeinstallprompt ----------------
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
@@ -99,8 +119,10 @@ let snapshot: InstallSnapshot = buildSnapshot();
 
 function buildSnapshot(): InstallSnapshot {
   const base = readBrowserPlatform();
+  // Chrome only fires beforeinstallprompt when the app is NOT installed, so deferredPrompt beats stale flag
+  const installed = base.installed || installedOverride || (!deferredPrompt && isMarkedInstalled());
   return {
-    platform: installedOverride ? { ...base, installed: true } : base,
+    platform: installed ? { ...base, installed: true } : base,
     canNativeInstall: deferredPrompt !== null,
     dismissed: isInstallDismissed(),
   };
@@ -118,6 +140,9 @@ export function initInstallListener() {
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
+    // If Chrome fires this, the app is definitely not currently installed (e.g. user uninstalled it)
+    installedOverride = false;
+    setMarkedInstalled(false);
     deferredPrompt = e as BeforeInstallPromptEvent;
     emit();
   });
@@ -125,6 +150,7 @@ export function initInstallListener() {
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
     installedOverride = true;
+    setMarkedInstalled(true);
     emit();
   });
 }
@@ -136,11 +162,13 @@ export async function triggerNativeInstall(): Promise<'accepted' | 'dismissed' |
   if (!deferredPrompt) return 'unavailable';
   const prompt = deferredPrompt;
   deferredPrompt = null;
-  emit();
   try {
     await prompt.prompt();
     const { outcome } = await prompt.userChoice;
-    if (outcome === 'accepted') installedOverride = true;
+    if (outcome === 'accepted') {
+      installedOverride = true;
+      setMarkedInstalled(true);
+    }
     emit();
     return outcome;
   } catch {
